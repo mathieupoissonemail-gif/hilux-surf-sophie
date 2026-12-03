@@ -695,7 +695,7 @@
     <div class="input-row">
       <select id="sophieVoiceSelect"></select>
     </div>
-    <div id="sophieVoiceStatus" style="font-size:0.7rem; color:var(--text-secondary); margin:4px 0 10px;">Sophie's HD voice uses your Gemini key (History tab). Without it, the phone's own voice is used.</div>
+    <div id="sophieVoiceStatus" style="font-size:0.7rem; color:var(--text-secondary); margin:4px 0 10px;">Sophie's HD voice uses your secure Vercel server connection automatically, with your phone's voice as offline backup.</div>
     <div style="font-size:0.7rem; color:var(--text-secondary); margin-bottom:4px;">Phone fallback voice (used offline or if HD voice fails):</div>
     <div class="input-row">
       <select id="voiceSelect">
@@ -1022,48 +1022,35 @@ document.addEventListener('DOMContentLoaded', function() {
     return out;
   }
 
-  function fetchGeminiTts(text, voice, apiKey, done) {
-    var models = ttsModelOk ? [ttsModelOk] : TTS_MODELS.slice();
-    var lastErr = 'no model';
-    (function tryNext() {
-      var model = models.shift();
-      if (!model) { done(lastErr); return; }
-      var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
-      var timer = setTimeout(function() { if (ctrl) ctrl.abort(); }, 15000);
-      fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent?key=' + encodeURIComponent(apiKey), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: ctrl ? ctrl.signal : undefined,
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: TTS_STYLE + text }] }],
-          generationConfig: {
-            responseModalities: ['AUDIO'],
-            speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } }
-          }
-        })
+  function fetchGeminiTts(text, voice, done) {
+    var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    var timer = setTimeout(function() { if (ctrl) ctrl.abort(); }, 15000);
+    fetch('/api/tts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: ctrl ? ctrl.signal : undefined,
+      body: JSON.stringify({
+        text: TTS_STYLE + text,
+        voice: voice
       })
-      .then(function(res) { return res.json().then(function(j) { return { ok: res.ok, status: res.status, json: j }; }); })
-      .then(function(r) {
-        clearTimeout(timer);
-        var part = r.json && r.json.candidates && r.json.candidates[0] && r.json.candidates[0].content &&
-                   r.json.candidates[0].content.parts && r.json.candidates[0].content.parts[0];
-        if (r.ok && part && part.inlineData && part.inlineData.data) {
-          var rate = 24000;
-          var m = /rate=(\d+)/.exec(part.inlineData.mimeType || '');
-          if (m) rate = parseInt(m[1], 10);
-          ttsModelOk = model;
-          done(null, pcmBase64ToFloat32(part.inlineData.data), rate);
-        } else {
-          lastErr = (r.json && r.json.error && r.json.error.message) ? r.json.error.message.slice(0, 90) : ('HTTP ' + r.status);
-          tryNext();
-        }
-      })
-      .catch(function(err) {
-        clearTimeout(timer);
-        lastErr = (err && err.name === 'AbortError') ? 'timed out' : 'network error';
-        tryNext();
-      });
-    })();
+    })
+    .then(function(res) { return res.json().then(function(j) { return { ok: res.ok, status: res.status, json: j }; }); })
+    .then(function(r) {
+      clearTimeout(timer);
+      if (r.ok && r.json && r.json.audioBase64) {
+        var rate = 24000;
+        var m = /rate=(\d+)/.exec(r.json.mimeType || '');
+        if (m) rate = parseInt(m[1], 10);
+        done(null, pcmBase64ToFloat32(r.json.audioBase64), rate);
+      } else {
+        var errMsg = (r.json && r.json.error) ? String(r.json.error).slice(0, 90) : ('HTTP ' + r.status);
+        done(errMsg);
+      }
+    })
+    .catch(function(err) {
+      clearTimeout(timer);
+      done((err && err.name === 'AbortError') ? 'timed out' : 'network error');
+    });
   }
 
   function speakNatural(text, onDone) {
@@ -1074,10 +1061,9 @@ document.addEventListener('DOMContentLoaded', function() {
     stopSophieAudio();
     try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) {}
 
-    var apiKey = (safeGet('surf_gemini_api_key') || '').trim();
     var voice = safeGet('surf_sophie_voice') || 'Sulafat';
-    if (voice === 'browser' || !apiKey || !navigator.onLine) {
-      if (voice !== 'browser') setVoiceStatus(!apiKey ? 'No Gemini key saved yet — using the phone voice.' : 'Offline — using the phone voice.');
+    if (voice === 'browser' || !navigator.onLine) {
+      if (voice !== 'browser') setVoiceStatus('Offline — using the phone voice.');
       speakBrowser(text, onDone);
       return;
     }
@@ -1104,7 +1090,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
     if (ttsCache[cacheKey]) { play(ttsCache[cacheKey].pcm, ttsCache[cacheKey].rate); return; }
 
-    fetchGeminiTts(spoken, voice, apiKey, function(err, pcm, rate) {
+    fetchGeminiTts(spoken, voice, function(err, pcm, rate) {
       if (token !== speakToken) return;
       if (err) {
         setVoiceStatus('HD voice unavailable (' + err + ') — using the phone voice instead.');
@@ -1417,7 +1403,10 @@ document.addEventListener('DOMContentLoaded', function() {
     activeNavTarget = cleanDest;
 
     var q = encodeURIComponent(cleanDest);
-    document.getElementById('osmFrame').src = 'https://www.openstreetmap.org/export/embed.html?bbox=168.55%2C-45.10%2C169.35%2C-44.75&layer=mapnik';
+    var curLat = Number(latestTelemetry.lat) || -45.0312;
+    var curLon = Number(latestTelemetry.lon) || 168.6626;
+    var dBox = 0.04;
+    document.getElementById('osmFrame').src = 'https://www.openstreetmap.org/export/embed.html?bbox=' + (curLon - dBox) + '%2C' + (curLat - dBox) + '%2C' + (curLon + dBox) + '%2C' + (curLat + dBox) + '&layer=mapnik&marker=' + curLat + '%2C' + curLon;
     document.getElementById('navTargetBanner').textContent = 'Active Route Target: ' + cleanDest;
     document.getElementById('copilotNavBanner').classList.add('active');
     document.getElementById('copilotNavDest').textContent = 'GPS: ' + cleanDest;
