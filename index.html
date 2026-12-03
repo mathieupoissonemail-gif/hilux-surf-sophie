@@ -741,12 +741,10 @@
   <div class="card">
     <div class="card-title"><span>Gemini AI Brain &amp; Google Search</span><span id="geminiKeyStatus">OFFLINE MEMORY MODE</span></div>
     <p style="font-size:0.75rem; color:var(--text-secondary); line-height:1.35;">
-      Paste your free Gemini API key (from Google AI Studio) to enable live Google Search, natural conversation, and GPS navigation commands. Saved locally and backed up to Firebase if configured.
+      Gemini AI runs securely through this app’s server connection. Add GEMINI_API_KEY in your Vercel project settings; never paste a secret key into the public app.
     </p>
-    <div class="input-row">
-      <input type="password" id="geminiKeyInput" placeholder="Paste Gemini API Key (AIza...)">
-      <button type="button" class="btn-chip" id="btnSaveGeminiKey" style="background:var(--accent-amber); color:#000;">Save Key</button>
-    </div>
+    <div style="font-size:0.76rem;color:var(--text-secondary);padding:8px 0 12px;">Secure server connection: <strong id="serverAiStatus">Checking connection…</strong></div>
+    <div style="display:none"><input type="password" id="geminiKeyInput"><button type="button" id="btnSaveGeminiKey">Save</button></div>
     <div class="input-row">
       <input type="text" id="textPromptInput" placeholder="Type to Sophie (e.g. what is my coolant temp? / find nearest petrol)">
       <button type="button" class="btn-chip" id="btnSendTextPrompt" style="background:var(--accent-cyan); color:#000;">Ask Sophie</button>
@@ -1293,9 +1291,8 @@ document.addEventListener('DOMContentLoaded', function() {
       dbReq.onsuccess = function(e) {
         db = e.target.result;
         var savedFb = safeGet('surf_firebase_url') || '';
-        var savedKey = safeGet('surf_gemini_api_key') || '';
+        safeSet('surf_gemini_api_key', '');
         document.getElementById('firebaseUrlInput').value = savedFb;
-        document.getElementById('geminiKeyInput').value = savedKey;
         updateGeminiKeyBadge();
         logCarEvent('APP OPENED', 'Hilux Surf v9.1 AI Co-Pilot started');
         updateNetBadge();
@@ -1305,29 +1302,25 @@ document.addEventListener('DOMContentLoaded', function() {
   } catch (err) {}
 
   function updateGeminiKeyBadge() {
-    var key = (safeGet('surf_gemini_api_key') || '').trim();
     var el = document.getElementById('geminiKeyStatus');
     var modeEl = document.getElementById('copilotModeLabel');
-    if (key) {
-      el.textContent = 'GEMINI + GOOGLE SEARCH ON';
-      el.style.color = 'var(--accent-green)';
-      modeEl.textContent = 'GEMINI AI + GOOGLE SEARCH';
-    } else {
-      el.textContent = 'LOCAL MEMORY MODE';
-      el.style.color = 'var(--accent-amber)';
-      modeEl.textContent = 'LOCAL CO-PILOT (ADD KEY FOR GOOGLE)';
-    }
+    if (el) { el.textContent = 'SECURE SERVER AI'; el.style.color = 'var(--accent-cyan)'; }
+    if (modeEl) modeEl.textContent = 'GEMINI AI CONNECTION';
+    checkServerAiStatus();
   }
 
-  document.getElementById('btnSaveGeminiKey').addEventListener('click', function() {
-    var key = document.getElementById('geminiKeyInput').value.trim();
-    safeSet('surf_gemini_api_key', key);
-    updateGeminiKeyBadge();
-    var msg = key ? 'Gemini API key saved! Live Google Search & full AI chat are now active.' : 'Gemini key cleared — using local car memory mode.';
-    document.getElementById('copilotReplyText').textContent = msg;
-    speakNatural(msg);
-    if (navigator.onLine) syncAllToCloud();
-  });
+  function checkServerAiStatus() {
+    var status = document.getElementById('serverAiStatus');
+    if (!status) return;
+    if (!navigator.onLine) { status.textContent = 'Phone is offline'; return; }
+    fetch('/api/chat', { method: 'GET', headers: { 'Accept': 'application/json' } })
+      .then(function(r) { return r.json().then(function(j) { return { ok: r.ok, data: j }; }); })
+      .then(function(x) {
+        status.textContent = x.data && x.data.configured ? 'Connected and ready' : 'Needs GEMINI_API_KEY in Vercel settings';
+        status.style.color = x.data && x.data.configured ? 'var(--accent-green)' : 'var(--accent-amber)';
+      })
+      .catch(function() { status.textContent = 'Server connection unavailable — check deployment'; status.style.color = 'var(--accent-red)'; });
+  }
 
   function updateNetBadge() {
     var b = document.getElementById('netBadge');
@@ -1672,10 +1665,8 @@ document.addEventListener('DOMContentLoaded', function() {
     var localReply = sophieLocalIntent(cleanInput);
     if (localReply) { finishCoPilotTurn(localReply); return; }
 
-    var apiKey = (safeGet('surf_gemini_api_key') || '').trim();
-
     getRecentContextArrays(function(mems, chats, evs) {
-      if (!apiKey || !navigator.onLine) {
+      if (!navigator.onLine) {
         handleOfflineSmartFallback(cleanInput, mems, evs, function(replyText) {
           finishCoPilotTurn(replyText);
         });
@@ -1698,7 +1689,7 @@ document.addEventListener('DOMContentLoaded', function() {
         'You cannot start the engine or control the vehicle itself. Never use markdown, asterisks or lists - your reply is spoken aloud.'
       ].join('\n');
 
-      var endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(apiKey);
+      var endpoint = '/api/chat';
       var payload = {
         system_instruction: { parts: [{ text: systemPrompt }] },
         contents: [
@@ -1715,7 +1706,12 @@ document.addEventListener('DOMContentLoaded', function() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       })
-      .then(function(res) { return res.json(); })
+      .then(function(res) {
+        return res.json().then(function(data) {
+          if (!res.ok) throw new Error((data && data.error) || ('AI request failed (HTTP ' + res.status + ')'));
+          return data;
+        });
+      })
       .then(function(data) {
         var rawReply = '';
         if (data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) {
@@ -1735,8 +1731,8 @@ document.addEventListener('DOMContentLoaded', function() {
         var spokenClean = rawReply.replace(/\[GPS:[^\]]+\]/gi, '').replace(/\[MEM:[^\]]+\]/gi, '').replace(/\[(TAB|SIM|RCAM):[^\]]+\]/gi, '').trim();
         finishCoPilotTurn(spokenClean);
       })
-      .catch(function() {
-        handleOfflineSmartFallback(cleanInput, mems, evs, function(fb) { finishCoPilotTurn(fb); });
+      .catch(function(err) {
+        finishCoPilotTurn('I could not reach Gemini: ' + (err && err.message ? err.message : 'connection error') + '. Please check the AI setup in Vercel.');
       });
     });
   }
@@ -2018,15 +2014,6 @@ document.addEventListener('DOMContentLoaded', function() {
     if (!baseUrl) { statusEl.textContent = 'NO CLOUD URL'; return; }
     if (!navigator.onLine || !db) { statusEl.textContent = 'QUEUED OFFLINE'; return; }
 
-    var apiKey = safeGet('surf_gemini_api_key') || '';
-    if (apiKey) {
-      fetch(baseUrl + '/hilux_config.json', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ gemini_api_key: apiKey, updated_at: new Date().toISOString() })
-      }).catch(function() {});
-    }
-
     statusEl.textContent = 'SYNCING...';
     syncStoreToCloud('events', 'hilux_events', baseUrl, function() {
       syncStoreToCloud('logs', 'hilux_logs', baseUrl, function() {
@@ -2048,14 +2035,6 @@ document.addEventListener('DOMContentLoaded', function() {
     }
     safeSet('surf_firebase_url', baseUrl);
     document.getElementById('syncStatus').textContent = 'RESTORING...';
-
-    fetch(baseUrl + '/hilux_config.json').then(function(r) { return r.json(); }).then(function(cfg) {
-      if (cfg && cfg.gemini_api_key) {
-        safeSet('surf_gemini_api_key', cfg.gemini_api_key);
-        document.getElementById('geminiKeyInput').value = cfg.gemini_api_key;
-        updateGeminiKeyBadge();
-      }
-    }).catch(function() {});
 
     function pullCollection(cloudPath, storeName, uniqueField) {
       return fetch(baseUrl + '/' + cloudPath + '.json')

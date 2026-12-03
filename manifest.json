@@ -1,9 +1,1 @@
-{
-  "name": "1993 Hilux Surf \u2014 Sophie AI Co-Pilot",
-  "short_name": "Sophie Surf",
-  "start_url": "./",
-  "display": "standalone",
-  "background_color": "#07090d",
-  "theme_color": "#07090d",
-  "description": "Hilux Surf dashboard and Sophie co-pilot"
-}
+{"name":"Hilux Surf Sophie","short_name":"Sophie","start_url":"/","display":"standalone","background_color":"#07090d","theme_color":"#07090d"}
