@@ -33,7 +33,7 @@ export default async function handler(req, res) {
 
   try {
     const upstream = await fetch(
-      'https://googleapis.com' + encodeURIComponent(TTS_MODEL) + ':generateContent?key=' + encodeURIComponent(key),
+      'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(TTS_MODEL) + ':generateContent?key=' + encodeURIComponent(key),
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
