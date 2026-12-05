@@ -1,4 +1,4 @@
-package com.sophie.hiluxsurf;
+package com.sophie.hiluxsurf.preview;
 
 /** Small Java facade over the bundled llama.cpp CPU runtime. */
 public final class SophieLlama {
