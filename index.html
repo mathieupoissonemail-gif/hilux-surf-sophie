@@ -739,12 +739,9 @@
 <!-- TAB 6: AI MEMORY, CONVERSATIONS, CLOUD BACKUP & BLACK BOX -->
 <section id="tab-blackbox" class="tab-view">
   <div class="card">
-    <div class="card-title"><span>Gemini AI Brain &amp; Google Search</span><span id="geminiKeyStatus">OFFLINE MEMORY MODE</span></div>
-    <p style="font-size:0.75rem; color:var(--text-secondary); line-height:1.35;">
-      Gemini AI runs securely through this app’s server connection. Add GEMINI_API_KEY in your Vercel project settings; never paste a secret key into the public app.
-    </p>
-    <div style="font-size:0.76rem;color:var(--text-secondary);padding:8px 0 12px;">Secure server connection: <strong id="serverAiStatus">Checking connection…</strong></div>
-    <div style="display:none"><input type="password" id="geminiKeyInput"><button type="button" id="btnSaveGeminiKey">Save</button></div>
+    <div class="card-title"><span>Sophie Offline Co-Pilot</span><span id="geminiKeyStatus">LOCAL MODE</span></div>
+    <p style="font-size:0.75rem; color:var(--text-secondary); line-height:1.35;">Car readings and built-in commands run on your phone. No Gemini account, API key, internet connection or AI tokens are needed for these functions.</p>
+    <div style="font-size:0.76rem;color:var(--text-secondary);padding:8px 0 12px;">Connection: <strong id="serverAiStatus">Phone-based car co-pilot — ready offline</strong></div>
     <div class="input-row">
       <input type="text" id="textPromptInput" placeholder="Type to Sophie (e.g. what is my coolant temp? / find nearest petrol)">
       <button type="button" class="btn-chip" id="btnSendTextPrompt" style="background:var(--accent-cyan); color:#000;">Ask Sophie</button>
@@ -966,10 +963,8 @@ document.addEventListener('DOMContentLoaded', function() {
 
 
   // =========================================================================
-  // SOPHIE HD VOICE (Gemini text-to-speech) with automatic fallback to the phone voice
+  // SOPHIE PHONE VOICE — local speech synthesis, no network requests
   // =========================================================================
-  var TTS_MODELS = ['gemini-3.1-flash-tts-preview', 'gemini-2.5-flash-preview-tts'];
-  var TTS_STYLE = 'Say warmly and naturally, like a friendly co-driver chatting in the car: ';
   var SOPHIE_VOICES = [['browser', 'Phone voice (offline — no tokens)']];
   var ttsModelOk = null;
   var ttsCache = {};
@@ -997,50 +992,6 @@ document.addEventListener('DOMContentLoaded', function() {
   function stopSophieAudio() {
     try { if (ttsSource) { ttsSource.onended = null; ttsSource.stop(); } } catch (e) {}
     ttsSource = null;
-  }
-
-  function pcmBase64ToFloat32(b64) {
-    var bin = atob(b64);
-    var len = bin.length >> 1;
-    var out = new Float32Array(len);
-    for (var i = 0; i < len; i++) {
-      var lo = bin.charCodeAt(i * 2), hi = bin.charCodeAt(i * 2 + 1);
-      var v = (hi << 8) | lo;
-      if (v >= 32768) v -= 65536;
-      out[i] = v / 32768;
-    }
-    return out;
-  }
-
-  function fetchGeminiTts(text, voice, done) {
-    var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
-    var timer = setTimeout(function() { if (ctrl) ctrl.abort(); }, 15000);
-    fetch('/api/tts', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal: ctrl ? ctrl.signal : undefined,
-      body: JSON.stringify({
-        text: TTS_STYLE + text,
-        voice: voice
-      })
-    })
-    .then(function(res) { return res.json().then(function(j) { return { ok: res.ok, status: res.status, json: j }; }); })
-    .then(function(r) {
-      clearTimeout(timer);
-      if (r.ok && r.json && r.json.audioBase64) {
-        var rate = 24000;
-        var m = /rate=(\d+)/.exec(r.json.mimeType || '');
-        if (m) rate = parseInt(m[1], 10);
-        done(null, pcmBase64ToFloat32(r.json.audioBase64), rate);
-      } else {
-        var errMsg = (r.json && r.json.error) ? String(r.json.error).slice(0, 90) : ('HTTP ' + r.status);
-        done(errMsg);
-      }
-    })
-    .catch(function(err) {
-      clearTimeout(timer);
-      done((err && err.name === 'AbortError') ? 'timed out' : 'network error');
-    });
   }
 
   function speakNatural(text, onDone) {
@@ -1233,36 +1184,14 @@ document.addEventListener('DOMContentLoaded', function() {
       dbReq.onsuccess = function(e) {
         db = e.target.result;
         var savedFb = safeGet('surf_firebase_url') || '';
-        safeSet('surf_gemini_api_key', '');
         document.getElementById('firebaseUrlInput').value = savedFb;
-        updateGeminiKeyBadge();
+
         logCarEvent('APP OPENED', 'Hilux Surf v9.1 AI Co-Pilot started');
         updateNetBadge();
         refreshAllMemoryAndLogsUI();
       };
     }
   } catch (err) {}
-
-  function updateGeminiKeyBadge() {
-    var el = document.getElementById('geminiKeyStatus');
-    var modeEl = document.getElementById('copilotModeLabel');
-    if (el) { el.textContent = 'SECURE SERVER AI'; el.style.color = 'var(--accent-cyan)'; }
-    if (modeEl) modeEl.textContent = 'GEMINI AI CONNECTION';
-    checkServerAiStatus();
-  }
-
-  function checkServerAiStatus() {
-    var status = document.getElementById('serverAiStatus');
-    if (!status) return;
-    if (!navigator.onLine) { status.textContent = 'Phone is offline'; return; }
-    fetch('/api/chat', { method: 'GET', headers: { 'Accept': 'application/json' } })
-      .then(function(r) { return r.json().then(function(j) { return { ok: r.ok, data: j }; }); })
-      .then(function(x) {
-        status.textContent = x.data && x.data.configured ? 'Connected and ready' : 'Needs GEMINI_API_KEY in Vercel settings';
-        status.style.color = x.data && x.data.configured ? 'var(--accent-green)' : 'var(--accent-amber)';
-      })
-      .catch(function() { status.textContent = 'Server connection unavailable — check deployment'; status.style.color = 'var(--accent-red)'; });
-  }
 
   function updateNetBadge() {
     var b = document.getElementById('netBadge');
@@ -1473,6 +1402,10 @@ document.addEventListener('DOMContentLoaded', function() {
   function nn(v, d) { return Number(v).toFixed(d || 0); }
   function metricReply(metric) {
     if (simMode) return metric.say(latestTelemetry);
+    if (metric.key === 'oil' && (!sensorReceived.oilPsi || !sensorReceived.oilTemp)) {
+      if (!espConnected) return 'Oil sensors have not been connected yet.';
+      return 'I am not receiving all the oil readings yet.';
+    }
     if (!espConnected) return metric.label + ' sensor has not been connected yet.';
     if (!sensorReceived[metric.key]) return metric.label + ' sensor is connected, but I am not receiving a reading from it yet.';
     return metric.say(latestTelemetry);
@@ -2248,6 +2181,7 @@ document.addEventListener('DOMContentLoaded', function() {
       optionalServices: ['0000ffe0-0000-1000-8000-00805f9b34fb']
     }).then(function(bleDevice) {
       espConnected = true;
+      sensorReceived = {};
       var b = document.getElementById('bleBadge');
       b.textContent = 'BLE: ' + (bleDevice.name || 'ESP32');
       b.classList.add('connected');
@@ -2287,7 +2221,10 @@ document.addEventListener('DOMContentLoaded', function() {
         });
       });
     }).catch(function() {
-      document.getElementById('aiMsg').textContent = 'Bluetooth scan cancelled — Sensors remain at 0.';
+      espConnected = false;
+      document.getElementById('bleBadge').textContent = 'SENSORS: DISCONNECTED';
+      document.getElementById('bleBadge').classList.remove('connected');
+      document.getElementById('aiMsg').textContent = 'Sensors are not connected. No live readings are available yet.';
     });
   });
 
