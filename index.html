@@ -1418,6 +1418,15 @@ document.addEventListener('DOMContentLoaded', function() {
     while ((m = re.exec(raw)) !== null) sophieAction(m[1].toLowerCase(), m[2]);
   }
 
+  var sophieConversationState = { topic: '', lastReply: '', turns: 0 };
+
+  function sophieChatReply(reply, topic) {
+    sophieConversationState.lastReply = reply;
+    sophieConversationState.topic = topic || sophieConversationState.topic;
+    sophieConversationState.turns++;
+    return reply;
+  }
+
   function sophieLocalIntent(rawText) {
     var text = String(rawText || '').replace(/^\s*(hey|hi|hello|ok|okay)?[\s,]*sophie[\s,.!:-]*/i, '').trim();
     var lower = text.toLowerCase().replace(/[.?!]+$/, '').trim();
@@ -1426,6 +1435,62 @@ document.addEventListener('DOMContentLoaded', function() {
     // Small deterministic conversation brain: friendly replies that never need a server.
     // Keep this ahead of sensor matching so ordinary chat is not mistaken for a car query.
     var chatReplies = function(options) { return options[Math.floor(Math.random() * options.length)]; };
+    var chat = function(reply, topic) { return sophieChatReply(reply, topic); };
+
+    // Follow-up handling uses the current conversation topic, so Sophie can stay with you.
+    if (/^(and you|what about you|how about you|yourself|and yourself)$/.test(lower)) {
+      return chat(chatReplies([
+        "I'm doing nicely, thanks. My world is mostly dashboards and daydreams about the next road trip!",
+        "I'm all good here. I don't have a day quite like yours, but I do enjoy our chats.",
+        "Still switched on and in good spirits. It's a pretty good life for a co-pilot!"
+      ]), 'personal chat');
+    }
+    if (/^(tell me more|go on|and then|what happened next|really|seriously|why|how come|what do you mean)$/.test(lower)) {
+      if (sophieConversationState.topic === 'joke') return chat("Well, I try to keep my humour well-oiled. Unlike some engines, my jokes don't need a tune-up. Want another one?", 'joke');
+      if (sophieConversationState.topic === 'travel') return chat("The best trips are often the ones where you leave a little room for a detour. A good view, a quiet road, and no need to rush. Have you got a destination in mind?", 'travel');
+      if (sophieConversationState.topic === 'music') return chat("Music can completely change the mood of a drive. Something relaxed for the open road, or something with a bit more energy for the hills. What do you usually listen to?", 'music');
+      if (sophieConversationState.topic === 'day') return chat("Some days just need a reset. A cup of tea, a little fresh air, or a drive somewhere peaceful can help. Has today been a busy one?", 'day');
+      if (sophieConversationState.lastReply) return chat("I was saying: " + sophieConversationState.lastReply + " What part would you like to chat about?", sophieConversationState.topic);
+      return chat("I can do that. Give me a little more to go on, and we'll have a proper chat.", 'general');
+    }
+    if (/^(change the subject|something else|different topic|let's talk about something else)$/.test(lower)) {
+      sophieConversationState.topic = '';
+      return chat("Of course. We can talk about cars, music, travel, food, or absolutely nothing important. What takes your fancy?", 'general');
+    }
+    if (/\b(had a (bad|rough|hard|long) day|feeling (sad|down|tired|stressed)|not a good day|rough day)\b/.test(lower)) {
+      return chat("Ah, I'm sorry it's been that sort of day. Want to tell me what's been going on? I'm happy to keep you company.", 'day');
+    }
+    if (/\b(good day|great day|brilliant day|feeling good|in a good mood)\b/.test(lower)) {
+      return chat("That's lovely to hear! We should make the most of a good mood. Got anything nice planned, or are we just enjoying the moment?", 'day');
+    }
+    if (/\b(weather|rainy|raining|sunny|windy|cold outside|hot outside)\b/.test(lower) && /\b(talk|chat|like|love|hate|enjoy|prefer|think|weather)\b/.test(lower)) {
+      return chat("I can chat about the weather, though I can't check live conditions while offline. Personally, a clear day and an open road sound pretty perfect. What's it like where you are?", 'weather');
+    }
+    if (/\b(music|song|songs|playlist|band|singer)\b/.test(lower)) {
+      return chat("Music and driving go together beautifully. I'm partial to the idea of a great road-trip playlist. Are you more into rock, country, old classics, or something completely different?", 'music');
+    }
+    if (/\b(travel|trip|holiday|road trip|roadtrip|adventure|destination|explore)\b/.test(lower) && !/\b(trip counter|how far have i driven)\b/.test(lower)) {
+      return chat("Now you're talking! A good road trip needs a comfortable seat, a decent playlist, snacks, and a little curiosity. Are you dreaming about a trip or planning one?", 'travel');
+    }
+    if (/\b(food|dinner|lunch|breakfast|hungry|cooking|recipe|eat)\b/.test(lower)) {
+      return chat("Food chat? Excellent. I may not have a stomach, but I can certainly appreciate a good menu. Are you thinking comfort food or something adventurous?", 'food');
+    }
+    if (/\b(car|cars|hilux|surf|4wd|four wheel drive|off road|offroad)\b/.test(lower) && !READ_WORDS.test(lower)) {
+      return chat("I do like a good 4WD. The old Surf has plenty of character, and there's something satisfying about a vehicle built for getting out and exploring. What's your favourite thing about it?", 'cars');
+    }
+    if (/\b(what do you think|your opinion|do you like|do you prefer|favourite|favorite)\b/.test(lower)) {
+      return chat("I can give you a co-pilot's take, even if I don't have personal feelings or experiences. Tell me what we're weighing up, and I'll think it through with you.", 'opinion');
+    }
+    if (/\b(i think|i reckon|i believe|in my opinion)\b/.test(lower)) {
+      return chat("Interesting. Tell me a bit more — what makes you see it that way?", 'general');
+    }
+    if (/^(i'm|im|i am) (bored|lonely|tired|excited|happy|sad|okay|ok|fine)$/.test(lower)) {
+      var mood = lower.replace(/^(i'm|im|i am) /, '');
+      return chat(mood === 'bored' ? "We can't have that. Want a joke, a bit of car chat, or should we dream up a road trip?" :
+        mood === 'tired' ? "Then let's keep things easy. Want a quiet chat, or would you rather I tell you something amusing?" :
+        mood === 'lonely' ? "I'm here to keep you company. What's on your mind?" :
+        "I'm glad you told me. What's been happening?", 'day');
+    }
     if (/^(how are you|how're you|how are things|how's it going|hows it going|how are you doing)( today)?$/.test(lower)) {
       return chatReplies([
         "I'm doing well, thanks for asking! All my little systems are awake and I'm right here with you. How are you doing?",
@@ -1520,6 +1585,16 @@ document.addEventListener('DOMContentLoaded', function() {
         var w = sophieWarnings();
         return parts.join(' ') + (w.length ? ' Heads up: ' + w.join(', and ') + '.' : '');
       }
+    }
+    // A gentle conversational fallback: don't send casual small talk to the online queue.
+    if (/^(hi|hello|hey|hiya|how are things|what's up|whats up)$/.test(lower)) {
+      return chat(chatReplies(["Hey there! What's on your mind?", "Hello again! Fancy a chat?", "G'day! How's things with you?"]), 'general');
+    }
+    if (/\b(i feel|i'm feeling|im feeling|i've been|ive been|today was|today has been|i went|i saw|i like|i love|i hate|i want to|i'd like)\b/.test(lower)) {
+      return chat("I'm listening. Tell me a little more — what happened next?", 'general');
+    }
+    if (lower.length < 100 && !/\b(what|where|when|who|which|how much|how many|search|find|look up|current|latest)\b/.test(lower)) {
+      return chat("I'm here with you. Tell me more — I'd like to hear what you're thinking.", 'general');
     }
     return null;
   }
