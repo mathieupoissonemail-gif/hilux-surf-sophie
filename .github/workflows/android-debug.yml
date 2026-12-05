@@ -22,13 +22,21 @@ jobs:
           node-version: 24
 
       - name: Set up Java
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 21
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools, platforms;android-35, build-tools;35.0.0
+
+      - name: Prepare isolated web assets
+        run: |
+          mkdir -p www
+          cp index.html manifest.json sw.js www/
+          if [ -d assets ]; then cp -R assets www/; fi
 
       - name: Install Capacitor
         run: npm install --no-audit --no-fund
