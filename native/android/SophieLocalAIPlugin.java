@@ -1,5 +1,10 @@
 package com.sophie.hiluxsurf;
 
+import android.app.Activity;
+import android.content.Intent;
+import android.net.Uri;
+import androidx.activity.result.ActivityResult;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -8,6 +13,7 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.OutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -131,6 +137,106 @@ public class SophieLocalAIPlugin extends Plugin {
                 call.resolve(result);
             } catch (Throwable error) {
                 call.reject("Could not load the offline model: " + error.getMessage());
+            }
+        });
+    }
+
+    // Export the large offline model to a user-selected file so it survives an app
+    // replacement or uninstall. The Storage Access Framework owns the destination.
+    @PluginMethod
+    public void exportModel(PluginCall call) {
+        File source = modelFile();
+        if (!source.isFile() || source.length() < MIN_MODEL_BYTES) {
+            call.reject("There is no complete offline model to back up.");
+            return;
+        }
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/octet-stream");
+        intent.putExtra(Intent.EXTRA_TITLE, MODEL_FILE);
+        startActivityForResult(call, intent, "handleModelExport");
+    }
+
+    @ActivityCallback
+    private void handleModelExport(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        if (result.getResultCode() != Activity.RESULT_OK || result.getData() == null || result.getData().getData() == null) {
+            call.reject("Model backup was cancelled.");
+            return;
+        }
+        Uri destination = result.getData().getData();
+        worker.execute(() -> {
+            File source = modelFile();
+            try (InputStream input = new java.io.FileInputStream(source);
+                 OutputStream output = getContext().getContentResolver().openOutputStream(destination, "w")) {
+                if (output == null) throw new IllegalStateException("Could not open the selected backup location.");
+                byte[] buffer = new byte[64 * 1024];
+                int count;
+                long copied = 0;
+                while ((count = input.read(buffer)) != -1) {
+                    output.write(buffer, 0, count);
+                    copied += count;
+                }
+                output.flush();
+                if (copied != source.length() || copied < MIN_MODEL_BYTES) {
+                    throw new IllegalStateException("Backup size check failed.");
+                }
+                JSObject response = new JSObject();
+                response.put("backedUp", true);
+                response.put("sizeBytes", copied);
+                call.resolve(response);
+            } catch (Exception error) {
+                call.reject("Could not back up Sophie's offline brain: " + error.getMessage(), error);
+            }
+        });
+    }
+
+    // Restore a previously exported model into app-private storage. A .part file
+    // is verified before replacing anything, so an interrupted import is harmless.
+    @PluginMethod
+    public void importModel(PluginCall call) {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        startActivityForResult(call, intent, "handleModelImport");
+    }
+
+    @ActivityCallback
+    private void handleModelImport(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        if (result.getResultCode() != Activity.RESULT_OK || result.getData() == null || result.getData().getData() == null) {
+            call.reject("Model restore was cancelled.");
+            return;
+        }
+        Uri sourceUri = result.getData().getData();
+        worker.execute(() -> {
+            File target = modelFile();
+            File partial = new File(target.getParentFile(), MODEL_FILE + ".restore");
+            try {
+                if (SophieLlama.isLoaded()) SophieLlama.unloadModel();
+                long copied = 0;
+                byte[] buffer = new byte[64 * 1024];
+                try (InputStream input = getContext().getContentResolver().openInputStream(sourceUri);
+                     FileOutputStream output = new FileOutputStream(partial)) {
+                    if (input == null) throw new IllegalStateException("Could not read the selected backup file.");
+                    int count;
+                    while ((count = input.read(buffer)) != -1) {
+                        output.write(buffer, 0, count);
+                        copied += count;
+                    }
+                    output.getFD().sync();
+                }
+                if (copied < MIN_MODEL_BYTES) throw new IllegalStateException("The selected file is too small to be Sophie's model.");
+                if (target.exists() && !target.delete()) throw new IllegalStateException("Could not replace the existing model file.");
+                if (!partial.renameTo(target)) throw new IllegalStateException("Could not save the restored model.");
+                JSObject response = new JSObject();
+                response.put("restored", true);
+                response.put("sizeBytes", copied);
+                response.put("modelName", MODEL_FILE);
+                call.resolve(response);
+            } catch (Exception error) {
+                if (partial.exists()) partial.delete();
+                call.reject("Could not restore Sophie's offline brain: " + error.getMessage(), error);
             }
         });
     }
