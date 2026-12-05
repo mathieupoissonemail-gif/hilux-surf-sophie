@@ -1,6 +1,6 @@
 {
   "appId": "com.sophie.hiluxsurf",
   "appName": "Sophie",
-  "webDir": ".",
+  "webDir": "www",
   "bundledWebRuntime": false
 }
