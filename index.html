@@ -885,7 +885,8 @@ document.addEventListener('DOMContentLoaded', function() {
     var score = 0;
     if (name.indexOf('natural') !== -1 || name.indexOf('neural') !== -1) score += 60;
     if (name.indexOf('google') !== -1) score += 45;
-    if (name.indexOf('online') !== -1 || !v.localService) score += 25;
+    if (v.localService) score += 25;
+    if (name.indexOf('online') !== -1 || !v.localService) score -= 25;
     if (lang === 'en-nz' || lang === 'en-au' || lang === 'en-gb') score += 20;
     if (name.indexOf('uk english female') !== -1 || name.indexOf('uk english male') !== -1) score += 30;
     if (name.indexOf('espeak') !== -1 || name.indexOf('pico') !== -1) score -= 80;
@@ -1061,9 +1062,9 @@ document.addEventListener('DOMContentLoaded', function() {
     stopSophieAudio();
     try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) {}
 
-    var voice = safeGet('surf_sophie_voice') || 'Sulafat';
+    var voice = safeGet('surf_sophie_voice') || 'browser';
     if (voice === 'browser' || !navigator.onLine) {
-      if (voice !== 'browser') setVoiceStatus('Offline — using the phone voice.');
+      setVoiceStatus(voice === 'browser' ? 'Phone voice active — no Gemini used.' : 'Offline — using the phone voice.');
       speakBrowser(text, onDone);
       return;
     }
@@ -1105,7 +1106,7 @@ document.addEventListener('DOMContentLoaded', function() {
   (function initSophieVoiceSelect() {
     var sel = document.getElementById('sophieVoiceSelect');
     if (!sel) return;
-    var saved = safeGet('surf_sophie_voice') || 'Sulafat';
+    var saved = safeGet('surf_sophie_voice') || 'browser';
     SOPHIE_VOICES.forEach(function(v) {
       var o = document.createElement('option');
       o.value = v[0]; o.textContent = v[1];
