@@ -39,7 +39,7 @@ std::string from_jstring(JNIEnv * env, jstring value) {
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_com_sophie_hiluxsurf_SophieLlama_nativeLoadModel(
+Java_com_sophie_hiluxsurf_preview_SophieLlama_nativeLoadModel(
     JNIEnv * env, jclass, jstring model_path) {
     std::lock_guard<std::mutex> lock(g_mutex);
     const std::string path = from_jstring(env, model_path);
@@ -79,19 +79,19 @@ Java_com_sophie_hiluxsurf_SophieLlama_nativeLoadModel(
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_com_sophie_hiluxsurf_SophieLlama_nativeIsLoaded(JNIEnv *, jclass) {
+Java_com_sophie_hiluxsurf_preview_SophieLlama_nativeIsLoaded(JNIEnv *, jclass) {
     std::lock_guard<std::mutex> lock(g_mutex);
     return (g_model && g_context) ? JNI_TRUE : JNI_FALSE;
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_sophie_hiluxsurf_SophieLlama_nativeUnloadModel(JNIEnv *, jclass) {
+Java_com_sophie_hiluxsurf_preview_SophieLlama_nativeUnloadModel(JNIEnv *, jclass) {
     std::lock_guard<std::mutex> lock(g_mutex);
     unload_locked();
 }
 
 extern "C" JNIEXPORT jstring JNICALL
-Java_com_sophie_hiluxsurf_SophieLlama_nativeGenerate(
+Java_com_sophie_hiluxsurf_preview_SophieLlama_nativeGenerate(
     JNIEnv * env, jclass, jstring system_prompt, jstring user_prompt, jint max_tokens) {
     std::lock_guard<std::mutex> lock(g_mutex);
     if (!g_model || !g_context) return env->NewStringUTF("");
