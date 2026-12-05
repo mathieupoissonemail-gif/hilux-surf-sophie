@@ -1642,7 +1642,14 @@ document.addEventListener('DOMContentLoaded', function() {
       if (loadBtn) loadBtn.disabled = true;
       return;
     }
+    var refreshStatusFinished = false;
+    var refreshStatusTimer = setTimeout(function() {
+      refreshStatusFinished = true;
+      setOfflineBrainStatus('The offline brain is taking a while to respond. Sophie will keep trying when the phone is ready.');
+    }, 30000);
     plugin.getStatus().then(function(status) {
+      if (refreshStatusFinished) return;
+      clearTimeout(refreshStatusTimer);
       if (status.loaded) {
         setOfflineBrainStatus('READY — Sophie’s language model is loaded on this phone. General conversation works offline.');
       } else if (status.downloaded) {
@@ -1672,7 +1679,10 @@ document.addEventListener('DOMContentLoaded', function() {
         loadBtn.textContent = status.loaded ? 'Brain loaded' : 'Load brain';
       }
     }).catch(function() {
-      setOfflineBrainStatus('Native AI bridge is not ready in this build yet.');
+      if (refreshStatusFinished) return;
+      clearTimeout(refreshStatusTimer);
+      refreshStatusFinished = true;
+      setOfflineBrainStatus('Could not check the offline brain just now. Try again in a moment.');
       if (downloadBtn) downloadBtn.disabled = false;
       if (loadBtn) loadBtn.disabled = true;
     });
