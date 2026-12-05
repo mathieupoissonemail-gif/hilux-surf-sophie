@@ -122,7 +122,7 @@ public class SophieLocalAIPlugin extends Plugin {
                 result.put("modelName", MODEL_FILE);
                 call.resolve(result);
             } catch (Throwable error) {
-                call.reject("Could not load the offline model: " + error.getMessage(), error);
+                call.reject("Could not load the offline model: " + error.getMessage());
             }
         });
     }
@@ -152,7 +152,7 @@ public class SophieLocalAIPlugin extends Plugin {
                 result.put("text", response.trim());
                 call.resolve(result);
             } catch (Throwable error) {
-                call.reject("Offline response failed: " + error.getMessage(), error);
+                call.reject("Offline response failed: " + error.getMessage());
             }
         });
     }
