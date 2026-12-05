@@ -1731,8 +1731,8 @@ document.addEventListener('DOMContentLoaded', function() {
 
     var localReply = sophieLocalIntent(cleanInput);
     var lowerInput = cleanInput.toLowerCase();
-    var sensorQuestion = /\\b(what(?:'s| is)|how much|check|read|reading|show me|give me|status|level|how fast)\\b.*\\b(speed|rpm|revs|oil pressure|oil temp|oil|coolant|water temp|engine temp|egt|exhaust temp|boost|atf|transmission temp|gearbox temp|fuel level|battery voltage|volts?)\\b/i.test(cleanInput);
-    var vehicleCommand = /\\b(open|switch to|go to|turn on|turn off|start|stop|enable|disable|simulator|simulate|navigate|take me|find nearest|rear camera|reverse camera|4wd|transfer case|locker|ignition|relay|handbrake|full car report|car status)\\b/i.test(cleanInput);
+    var sensorQuestion = /\b(what(?:'s| is)|how much|check|read|reading|show me|give me|status|level|how fast)\b.*\b(speed|rpm|revs|oil pressure|oil temp|oil|coolant|water temp|engine temp|egt|exhaust temp|boost|atf|transmission temp|gearbox temp|fuel level|battery voltage|volts?)\b/i.test(cleanInput);
+    var vehicleCommand = /\b(open main|open history|open map|open sensors|open media|open controls|switch to|go to|turn on|turn off|start engine|stop engine|remote start|enable|disable|simulator|simulate|navigate|take me|find nearest|rear camera|reverse camera|4wd|transfer case|locker|ignition|relay|handbrake|full car report|car status)\b/i.test(cleanInput);
 
     if ((sensorQuestion || vehicleCommand) && localReply) {
       finishCoPilotTurn(localReply);
@@ -1757,10 +1757,10 @@ document.addEventListener('DOMContentLoaded', function() {
 
         var recentTurns = offlineModelTurns.slice(-7).map(function(turn) {
           return (turn.role === 'assistant' ? 'Sophie: ' : 'Driver: ') + String(turn.content || '').slice(0, 500);
-        }).join('\\n');
+        }).join('\n');
         var systemPrompt = "You are Sophie, a friendly, witty and gently cheeky co-pilot for a 1993 Toyota Hilux Surf. Speak natural New Zealand English. Be warm, curious and conversational, not robotic. Keep replies concise unless asked for detail. You run entirely on the phone with no internet, cloud AI or paid tokens. Never claim to search the web or access live information. Never invent vehicle sensor readings, vehicle status, locations or actions; the app handles live telemetry and controls separately. If you are unsure about a technical or model-specific fact, say so and ask a useful follow-up rather than guessing. Never encourage bypassing safety interlocks or doing dangerous work on a moving vehicle.";
         replyEl.textContent = "Thinking locally on the phone…";
-        nativeAI.generate({ prompt: recentTurns + "\\nSophie:", systemPrompt: systemPrompt, maxTokens: 180 }).then(function(result) {
+        nativeAI.generate({ prompt: recentTurns + "\nSophie:", systemPrompt: systemPrompt, maxTokens: 180 }).then(function(result) {
           finishCoPilotTurn(result.text || "I lost my train of thought there. Try asking me again.");
         }).catch(function(error) {
           finishCoPilotTurn("I couldn't complete that offline response: " + (error && error.message ? error.message : "the local model stopped unexpectedly") + ".");
