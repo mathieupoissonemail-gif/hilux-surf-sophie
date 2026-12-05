@@ -970,18 +970,7 @@ document.addEventListener('DOMContentLoaded', function() {
   // =========================================================================
   var TTS_MODELS = ['gemini-3.1-flash-tts-preview', 'gemini-2.5-flash-preview-tts'];
   var TTS_STYLE = 'Say warmly and naturally, like a friendly co-driver chatting in the car: ';
-  var SOPHIE_VOICES = [
-    ['Sulafat', 'Sulafat — warm (female)'],
-    ['Aoede', 'Aoede — breezy (female)'],
-    ['Leda', 'Leda — youthful (female)'],
-    ['Vindemiatrix', 'Vindemiatrix — gentle (female)'],
-    ['Achernar', 'Achernar — soft (female)'],
-    ['Kore', 'Kore — clear and firm (female)'],
-    ['Zephyr', 'Zephyr — bright (female)'],
-    ['Charon', 'Charon — calm (male)'],
-    ['Puck', 'Puck — upbeat (male)'],
-    ['browser', 'Phone voice only (robotic)']
-  ];
+  var SOPHIE_VOICES = [['browser', 'Phone voice (offline — no tokens)']];
   var ttsModelOk = null;
   var ttsCache = {};
   var ttsCtx = null;
@@ -1055,51 +1044,15 @@ document.addEventListener('DOMContentLoaded', function() {
   }
 
   function speakNatural(text, onDone) {
-    var token = ++speakToken;
+    // Use the phone's installed speech engine only. No network TTS or token usage.
+    speakToken++;
     sophieBusyUntil = Date.now() + 30000;
-    var userDone = onDone;
-    onDone = function() { sophieBusyUntil = Date.now() + 2500; if (userDone) userDone(); };
     stopSophieAudio();
     try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) {}
-
-    var voice = safeGet('surf_sophie_voice') || 'browser';
-    if (voice === 'browser' || !navigator.onLine) {
-      setVoiceStatus(voice === 'browser' ? 'Phone voice active — no Gemini used.' : 'Offline — using the phone voice.');
-      speakBrowser(text, onDone);
-      return;
-    }
-
-    var spoken = String(text || '').replace(/\s+/g, ' ').slice(0, 700);
-    var cacheKey = voice + '|' + spoken;
-
-    function play(pcm, rate) {
-      if (token !== speakToken) return;
-      var ctx = getTtsCtx();
-      if (!ctx) { speakBrowser(text, onDone); return; }
-      var buf = ctx.createBuffer(1, pcm.length, rate);
-      buf.copyToChannel(pcm, 0);
-      var src = ctx.createBufferSource();
-      src.buffer = buf;
-      src.connect(ctx.destination);
-      src.onended = function() { if (token === speakToken && onDone) onDone(); };
-      ttsSource = src;
-      src.start(0);
-      setVoiceStatus('Sophie HD voice active (' + voice + ').');
-      var tag = document.getElementById('voiceActiveTag');
-      if (tag) tag.textContent = 'SOPHIE HD';
-    }
-
-    if (ttsCache[cacheKey]) { play(ttsCache[cacheKey].pcm, ttsCache[cacheKey].rate); return; }
-
-    fetchGeminiTts(spoken, voice, function(err, pcm, rate) {
-      if (token !== speakToken) return;
-      if (err) {
-        setVoiceStatus('HD voice unavailable (' + err + ') — using the phone voice instead.');
-        speakBrowser(text, onDone);
-        return;
-      }
-      ttsCache[cacheKey] = { pcm: pcm, rate: rate };
-      play(pcm, rate);
+    setVoiceStatus('Phone voice active — works offline, no Gemini tokens.');
+    speakBrowser(String(text || ''), function() {
+      sophieBusyUntil = Date.now() + 2500;
+      if (onDone) onDone();
     });
   }
 
@@ -1259,6 +1212,8 @@ document.addEventListener('DOMContentLoaded', function() {
     cool: 0, oilPsi: 0, oilTemp: 0, atf: 0, fuel: 0, volts: 0.0,
     lat: -45.0312, lon: 168.6626
   };
+  // Sensor values are valid only after an actual packet supplies them.
+  var sensorReceived = {};
   var activeNavTarget = null;
 
   // =========================================================================
@@ -1516,6 +1471,12 @@ document.addEventListener('DOMContentLoaded', function() {
 
   function sophieLive() { return espConnected || simMode; }
   function nn(v, d) { return Number(v).toFixed(d || 0); }
+  function metricReply(metric) {
+    if (simMode) return metric.say(latestTelemetry);
+    if (!espConnected) return metric.label + ' sensor has not been connected yet.';
+    if (!sensorReceived[metric.key]) return metric.label + ' sensor is connected, but I am not receiving a reading from it yet.';
+    return metric.say(latestTelemetry);
+  }
 
   function sophieWarnings() {
     var t = latestTelemetry, w = [];
@@ -1533,17 +1494,17 @@ document.addEventListener('DOMContentLoaded', function() {
   }
 
   var METRICS = [
-    { key: 'oilPsi',  re: /\boil (pressure|psi)\b/,                              say: function(t) { return 'Oil pressure is ' + nn(t.oilPsi) + ' PSI.'; } },
-    { key: 'oilTemp', re: /\boil temp(erature)?\b/,                              say: function(t) { return 'Oil temperature is ' + nn(t.oilTemp) + ' degrees.'; } },
-    { key: 'oil',     re: /\boil\b/, generic: true,                              say: function(t) { return 'Oil is at ' + nn(t.oilPsi) + ' PSI and ' + nn(t.oilTemp) + ' degrees.'; } },
-    { key: 'speed',   re: /\b(speed|how fast|km ?\/? ?h|kph|kilomet(er|re)s? (an|per) hour)\b/, say: function(t) { return 'You are doing ' + nn(t.speed) + ' kilometres an hour.'; } },
-    { key: 'rpm',     re: /\b(rpm|revs|revving|engine speed)\b/,                 say: function(t) { return 'Engine is at ' + nn(t.rpm) + ' RPM.'; } },
-    { key: 'cool',    re: /\b(coolant|water temp(erature)?|engine temp(erature)?|overheat\w*|running hot)\b/, say: function(t) { return 'Coolant is ' + nn(t.cool) + ' degrees.'; } },
-    { key: 'egt',     re: /\b(egt|exhaust)\b/,                                   say: function(t) { return 'Exhaust temperature is ' + nn(t.egt) + ' degrees.'; } },
-    { key: 'boost',   re: /\b(boost|turbo)\b/,                                   say: function(t) { return 'Turbo boost is ' + nn(t.boost, 1) + ' PSI.'; } },
-    { key: 'atf',     re: /\b(atf|trans(mission)?|gearbox)\b/,                   say: function(t) { return 'Transmission fluid is ' + nn(t.atf) + ' degrees.'; } },
-    { key: 'fuel',    re: /\b(fuel|petrol|diesel|tank)\b/,                       say: function(t) { return 'Fuel level is ' + nn(t.fuel) + ' percent.'; } },
-    { key: 'volts',   re: /\b(battery|volts?|voltage|alternator)\b/,             say: function(t) { return 'Battery is at ' + nn(t.volts, 1) + ' volts.'; } }
+    { key: 'oilPsi', label: 'Oil pressure', re: /\\boil (pressure|psi)\\b/, say: function(t) { return 'Oil pressure is ' + nn(t.oilPsi) + ' PSI.'; } },
+    { key: 'oilTemp', label: 'Oil temperature', re: /\\boil temp(erature)?\\b/, say: function(t) { return 'Oil temperature is ' + nn(t.oilTemp) + ' degrees.'; } },
+    { key: 'oil', label: 'Oil', generic: true, re: /\\boil\\b/, say: function(t) { return 'Oil pressure is ' + nn(t.oilPsi) + ' PSI and oil temperature is ' + nn(t.oilTemp) + ' degrees.'; } },
+    { key: 'speed', label: 'Speed', re: /\\b(speed|how fast|km ?\\/? ?h|kph|kilomet(er|re)s? (an|per) hour)\\b/, say: function(t) { return 'You are doing ' + nn(t.speed) + ' kilometres an hour.'; } },
+    { key: 'rpm', label: 'Engine RPM', re: /\\b(rpm|revs|revving|engine speed)\\b/, say: function(t) { return 'Engine is at ' + nn(t.rpm) + ' RPM.'; } },
+    { key: 'cool', label: 'Coolant temperature', re: /\\b(coolant|water temp(erature)?|engine temp(erature)?|overheat\\w*|running hot)\\b/, say: function(t) { return 'Coolant is ' + nn(t.cool) + ' degrees.'; } },
+    { key: 'egt', label: 'Exhaust temperature', re: /\\b(egt|exhaust)\\b/, say: function(t) { return 'Exhaust temperature is ' + nn(t.egt) + ' degrees.'; } },
+    { key: 'boost', label: 'Turbo boost', re: /\\b(boost|turbo)\\b/, say: function(t) { return 'Turbo boost is ' + nn(t.boost, 1) + ' PSI.'; } },
+    { key: 'atf', label: 'Transmission temperature', re: /\\b(atf|trans(mission)?|gearbox)\\b/, say: function(t) { return 'Transmission fluid is ' + nn(t.atf) + ' degrees.'; } },
+    { key: 'fuel', label: 'Fuel level', re: /\\b(fuel|petrol|diesel|tank)\\b/, say: function(t) { return 'Fuel level is ' + nn(t.fuel) + ' percent.'; } },
+    { key: 'volts', label: 'Battery voltage', re: /\\b(battery|volts?|voltage|alternator)\\b/, say: function(t) { return 'Battery is at ' + nn(t.volts, 1) + ' volts.'; } }
   ];
 
   var READ_WORDS = /\b(what|what's|whats|how|check|tell me|give me|read|reading|readings|status|level|left|much|hot|high|low|show me|is the|are the)\b/;
@@ -1626,11 +1587,14 @@ document.addEventListener('DOMContentLoaded', function() {
         });
       }
       if (wantsReport || hits.length) {
-        if (!sophieLive()) {
-          return "I'm not getting live sensor data yet. The sensors show as disconnected. Connect the ESP32, or say turn on the simulator to try me out.";
+        if (wantsReport) {
+          if (simMode) return sophieFullReport();
+          if (!espConnected) return "The car sensors have not been connected yet. Once the electronics are installed and connected, I will be able to read the car's measurements.";
+          var reportParts = [];
+          METRICS.forEach(function(metric) { if (!metric.generic) reportParts.push(metricReply(metric)); });
+          return reportParts.join(' ');
         }
-        if (wantsReport) return sophieFullReport();
-        var parts = hits.map(function(m) { return m.say(latestTelemetry); });
+        var parts = hits.map(function(m) { return metricReply(m); });
         var w = sophieWarnings();
         return parts.join(' ') + (w.length ? ' Heads up: ' + w.join(', and ') + '.' : '');
       }
@@ -1654,6 +1618,16 @@ document.addEventListener('DOMContentLoaded', function() {
 
     var localReply = sophieLocalIntent(cleanInput);
     if (localReply) { finishCoPilotTurn(localReply); return; }
+
+    // General questions are not sent to Gemini. Keep them for a future online-search feature.
+    var pending = [];
+    try { pending = JSON.parse(localStorage.getItem('sophie_pending_online_questions') || '[]'); } catch (e) {}
+    pending.push({ question: cleanInput, savedAt: new Date().toISOString() });
+    try { localStorage.setItem('sophie_pending_online_questions', JSON.stringify(pending.slice(-50))); } catch (e) {}
+    finishCoPilotTurn(navigator.onLine
+      ? "That's outside my built-in car functions. I haven't used Gemini or any tokens. I've saved your question so we can add online searching later."
+      : "I'm not connected to the internet right now. I've saved that question so it can be searched when we're connected again.");
+    return;
 
     getRecentContextArrays(function(mems, chats, evs) {
       if (!navigator.onLine) {
@@ -2298,16 +2272,16 @@ document.addEventListener('DOMContentLoaded', function() {
           var raw = new TextDecoder().decode(event.target.value);
           try {
             var pkt = JSON.parse(raw);
-            if (typeof pkt.rpm === 'number') latestTelemetry.rpm = pkt.rpm;
-            if (typeof pkt.speed === 'number') latestTelemetry.speed = pkt.speed;
-            if (typeof pkt.egt === 'number') latestTelemetry.egt = pkt.egt;
-            if (typeof pkt.boost === 'number') latestTelemetry.boost = pkt.boost;
-            if (typeof pkt.cool === 'number') latestTelemetry.cool = pkt.cool;
-            if (typeof pkt.oilPsi === 'number') latestTelemetry.oilPsi = pkt.oilPsi;
-            if (typeof pkt.oilTemp === 'number') latestTelemetry.oilTemp = pkt.oilTemp;
-            if (typeof pkt.atf === 'number') latestTelemetry.atf = pkt.atf;
-            if (typeof pkt.fuel === 'number') latestTelemetry.fuel = pkt.fuel;
-            if (typeof pkt.volts === 'number') latestTelemetry.volts = pkt.volts;
+            if (typeof pkt.rpm === 'number') { latestTelemetry.rpm = pkt.rpm; sensorReceived.rpm = true; }
+            if (typeof pkt.speed === 'number') { latestTelemetry.speed = pkt.speed; sensorReceived.speed = true; }
+            if (typeof pkt.egt === 'number') { latestTelemetry.egt = pkt.egt; sensorReceived.egt = true; }
+            if (typeof pkt.boost === 'number') { latestTelemetry.boost = pkt.boost; sensorReceived.boost = true; }
+            if (typeof pkt.cool === 'number') { latestTelemetry.cool = pkt.cool; sensorReceived.cool = true; }
+            if (typeof pkt.oilPsi === 'number') { latestTelemetry.oilPsi = pkt.oilPsi; sensorReceived.oilPsi = true; }
+            if (typeof pkt.oilTemp === 'number') { latestTelemetry.oilTemp = pkt.oilTemp; sensorReceived.oilTemp = true; }
+            if (typeof pkt.atf === 'number') { latestTelemetry.atf = pkt.atf; sensorReceived.atf = true; }
+            if (typeof pkt.fuel === 'number') { latestTelemetry.fuel = pkt.fuel; sensorReceived.fuel = true; }
+            if (typeof pkt.volts === 'number') { latestTelemetry.volts = pkt.volts; sensorReceived.volts = true; }
             setCarIgnitionState(latestTelemetry.rpm > 100 || latestTelemetry.volts > 12.8, 'ESP32 Live Data');
           } catch (e) {}
         });
