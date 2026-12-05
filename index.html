@@ -739,9 +739,9 @@
 <!-- TAB 6: AI MEMORY, CONVERSATIONS, CLOUD BACKUP & BLACK BOX -->
 <section id="tab-blackbox" class="tab-view">
   <div class="card">
-    <div class="card-title"><span>Sophie Offline Co-Pilot</span><span id="geminiKeyStatus">LOCAL MODE</span></div>
+    <div class="card-title"><span>Sophie Offline Co-Pilot</span><span id="localModeStatus">LOCAL MODE</span></div>
     <p style="font-size:0.75rem; color:var(--text-secondary); line-height:1.35;">Car readings and built-in commands run on your phone. No Gemini account, API key, internet connection or AI tokens are needed for these functions.</p>
-    <div style="font-size:0.76rem;color:var(--text-secondary);padding:8px 0 12px;">Connection: <strong id="serverAiStatus">Phone-based car co-pilot — ready offline</strong></div>
+    <div style="font-size:0.76rem;color:var(--text-secondary);padding:8px 0 12px;">Connection: <strong id="localSystemStatus">Phone-based car co-pilot — ready offline</strong></div>
     <div class="input-row">
       <input type="text" id="textPromptInput" placeholder="Type to Sophie (e.g. what is my coolant temp? / find nearest petrol)">
       <button type="button" class="btn-chip" id="btnSendTextPrompt" style="background:var(--accent-cyan); color:#000;">Ask Sophie</button>
@@ -1313,7 +1313,7 @@ document.addEventListener('DOMContentLoaded', function() {
   });
 
   // =========================================================================
-  // 6. CONVERSATIONAL AI CO-PILOT (Gemini + Google Search + Local Memory)
+  // 6. LOCAL CONVERSATIONAL CAR CO-PILOT
   // =========================================================================
   function autoExtractFactsFromSentence(userText) {
     var liveMatch = userText.match(/(?:my friend |friend )?([A-Z][a-zA-Z]+)\s+(?:lives|is|stays|works)\s+(?:in|at)\s+([A-Za-z0-9\s,]+)/);
@@ -1364,17 +1364,17 @@ document.addEventListener('DOMContentLoaded', function() {
   }
 
   var METRICS = [
-    { key: 'oilPsi', label: 'Oil pressure', re: /\\boil (pressure|psi)\\b/, say: function(t) { return 'Oil pressure is ' + nn(t.oilPsi) + ' PSI.'; } },
-    { key: 'oilTemp', label: 'Oil temperature', re: /\\boil temp(erature)?\\b/, say: function(t) { return 'Oil temperature is ' + nn(t.oilTemp) + ' degrees.'; } },
-    { key: 'oil', label: 'Oil', generic: true, re: /\\boil\\b/, say: function(t) { return 'Oil pressure is ' + nn(t.oilPsi) + ' PSI and oil temperature is ' + nn(t.oilTemp) + ' degrees.'; } },
-    { key: 'speed', label: 'Speed', re: /\\b(speed|how fast|km ?\\/? ?h|kph|kilomet(er|re)s? (an|per) hour)\\b/, say: function(t) { return 'You are doing ' + nn(t.speed) + ' kilometres an hour.'; } },
-    { key: 'rpm', label: 'Engine RPM', re: /\\b(rpm|revs|revving|engine speed)\\b/, say: function(t) { return 'Engine is at ' + nn(t.rpm) + ' RPM.'; } },
-    { key: 'cool', label: 'Coolant temperature', re: /\\b(coolant|water temp(erature)?|engine temp(erature)?|overheat\\w*|running hot)\\b/, say: function(t) { return 'Coolant is ' + nn(t.cool) + ' degrees.'; } },
-    { key: 'egt', label: 'Exhaust temperature', re: /\\b(egt|exhaust)\\b/, say: function(t) { return 'Exhaust temperature is ' + nn(t.egt) + ' degrees.'; } },
-    { key: 'boost', label: 'Turbo boost', re: /\\b(boost|turbo)\\b/, say: function(t) { return 'Turbo boost is ' + nn(t.boost, 1) + ' PSI.'; } },
-    { key: 'atf', label: 'Transmission temperature', re: /\\b(atf|trans(mission)?|gearbox)\\b/, say: function(t) { return 'Transmission fluid is ' + nn(t.atf) + ' degrees.'; } },
-    { key: 'fuel', label: 'Fuel level', re: /\\b(fuel|petrol|diesel|tank)\\b/, say: function(t) { return 'Fuel level is ' + nn(t.fuel) + ' percent.'; } },
-    { key: 'volts', label: 'Battery voltage', re: /\\b(battery|volts?|voltage|alternator)\\b/, say: function(t) { return 'Battery is at ' + nn(t.volts, 1) + ' volts.'; } }
+    { key: 'oilPsi', label: 'Oil pressure', re: /\boil (pressure|psi)\b/, say: function(t) { return 'Oil pressure is ' + nn(t.oilPsi) + ' PSI.'; } },
+    { key: 'oilTemp', label: 'Oil temperature', re: /\boil temp(erature)?\b/, say: function(t) { return 'Oil temperature is ' + nn(t.oilTemp) + ' degrees.'; } },
+    { key: 'oil', label: 'Oil', generic: true, re: /\boil\b/, say: function(t) { return 'Oil pressure is ' + nn(t.oilPsi) + ' PSI and oil temperature is ' + nn(t.oilTemp) + ' degrees.'; } },
+    { key: 'speed', label: 'Speed', re: /\b(speed|how fast|km ?\/? ?h|kph|kilomet(er|re)s? (an|per) hour)\b/, say: function(t) { return 'You are doing ' + nn(t.speed) + ' kilometres an hour.'; } },
+    { key: 'rpm', label: 'Engine RPM', re: /\b(rpm|revs|revving|engine speed)\b/, say: function(t) { return 'Engine is at ' + nn(t.rpm) + ' RPM.'; } },
+    { key: 'cool', label: 'Coolant temperature', re: /\b(coolant|water temp(erature)?|engine temp(erature)?|overheat\w*|running hot)\b/, say: function(t) { return 'Coolant is ' + nn(t.cool) + ' degrees.'; } },
+    { key: 'egt', label: 'Exhaust temperature', re: /\b(egt|exhaust)\b/, say: function(t) { return 'Exhaust temperature is ' + nn(t.egt) + ' degrees.'; } },
+    { key: 'boost', label: 'Turbo boost', re: /\b(boost|turbo)\b/, say: function(t) { return 'Turbo boost is ' + nn(t.boost, 1) + ' PSI.'; } },
+    { key: 'atf', label: 'Transmission temperature', re: /\b(atf|trans(mission)?|gearbox)\b/, say: function(t) { return 'Transmission fluid is ' + nn(t.atf) + ' degrees.'; } },
+    { key: 'fuel', label: 'Fuel level', re: /\b(fuel|petrol|diesel|tank)\b/, say: function(t) { return 'Fuel level is ' + nn(t.fuel) + ' percent.'; } },
+    { key: 'volts', label: 'Battery voltage', re: /\b(battery|volts?|voltage|alternator)\b/, say: function(t) { return 'Battery is at ' + nn(t.volts, 1) + ' volts.'; } }
   ];
 
   var READ_WORDS = /\b(what|what's|whats|how|check|tell me|give me|read|reading|readings|status|level|left|much|hot|high|low|show me|is the|are the)\b/;
