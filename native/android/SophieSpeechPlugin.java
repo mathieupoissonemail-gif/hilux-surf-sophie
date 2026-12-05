@@ -1,4 +1,4 @@
-package com.sophie.hiluxsurf;
+package com.sophie.hiluxsurf.preview;
 
 import android.Manifest;
 import android.app.Activity;
