@@ -1,4 +1,4 @@
-package com.sophie.hiluxsurf;
+package com.sophie.hiluxsurf.preview;
 
 import android.os.Bundle;
 import androidx.activity.EdgeToEdge;
