@@ -1,23 +1,48 @@
 package com.sophie.hiluxsurf;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
 import android.speech.RecognizerIntent;
 import androidx.activity.result.ActivityResult;
-import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.PermissionState;
 import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
 import java.util.ArrayList;
-import java.util.Locale;
 
-@CapacitorPlugin(name = "SophieSpeech")
+@CapacitorPlugin(
+    name = "SophieSpeech",
+    permissions = {
+        @Permission(alias = "microphone", strings = { Manifest.permission.RECORD_AUDIO })
+    }
+)
 public class SophieSpeechPlugin extends Plugin {
     @PluginMethod
     public void startListening(PluginCall call) {
+        if (getPermissionState("microphone") != PermissionState.GRANTED) {
+            requestPermissionForAlias("microphone", call, "microphonePermissionResult");
+            return;
+        }
+        launchRecognizer(call);
+    }
+
+    @PermissionCallback
+    private void microphonePermissionResult(PluginCall call) {
+        if (call == null) return;
+        if (getPermissionState("microphone") != PermissionState.GRANTED) {
+            call.reject("Microphone permission was not granted. Allow microphone access for Sophie in Android Settings.");
+            return;
+        }
+        launchRecognizer(call);
+    }
+
+    private void launchRecognizer(PluginCall call) {
         try {
             Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
             intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
@@ -25,13 +50,9 @@ public class SophieSpeechPlugin extends Plugin {
             intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "en-NZ");
             intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
             intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to Sophie");
-            if (intent.resolveActivity(getContext().getPackageManager()) == null) {
-                call.reject("No Android speech-recognition service is installed on this phone.");
-                return;
-            }
             startActivityForResult(call, intent, "handleSpeechResult");
         } catch (Exception error) {
-            call.reject("Could not start Android speech recognition: " + error.getMessage(), error);
+            call.reject("Could not start Android speech recognition. Check that a speech service is available: " + error.getMessage(), error);
         }
     }
 
