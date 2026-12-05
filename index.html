@@ -1315,24 +1315,6 @@ document.addEventListener('DOMContentLoaded', function() {
   // =========================================================================
   // 6. CONVERSATIONAL AI CO-PILOT (Gemini + Google Search + Local Memory)
   // =========================================================================
-  function getRecentContextArrays(callback) {
-    if (!db) return callback([], [], []);
-    try {
-      db.transaction('memories', 'readonly').objectStore('memories').getAll().onsuccess = function(e1) {
-        var mems = e1.target.result || [];
-        db.transaction('chats', 'readonly').objectStore('chats').getAll().onsuccess = function(e2) {
-          var chats = e2.target.result || [];
-          db.transaction('events', 'readonly').objectStore('events').getAll().onsuccess = function(e3) {
-            var evs = e3.target.result || [];
-            callback(mems, chats, evs);
-          };
-        };
-      };
-    } catch (e) {
-      callback([], [], []);
-    }
-  }
-
   function autoExtractFactsFromSentence(userText) {
     var liveMatch = userText.match(/(?:my friend |friend )?([A-Z][a-zA-Z]+)\s+(?:lives|is|stays|works)\s+(?:in|at)\s+([A-Za-z0-9\s,]+)/);
     if (liveMatch) {
@@ -1343,51 +1325,6 @@ document.addEventListener('DOMContentLoaded', function() {
       addMemoryItem(remMatch[1].trim());
     }
   }
-
-  function handleOfflineSmartFallback(userText, mems, evs, callback) {
-    var lower = userText.toLowerCase();
-
-    for (var i = 0; i < mems.length; i++) {
-      var fact = mems[i].fact;
-      var factLower = fact.toLowerCase();
-      var words = lower.split(/\s+/);
-      var matchedPerson = words.find(function(w) { return w.length > 2 && factLower.indexOf(w) !== -1; });
-      if (matchedPerson && (lower.indexOf('go') !== -1 || lower.indexOf('see') !== -1 || lower.indexOf('head') !== -1 || lower.indexOf('drive') !== -1 || lower.indexOf('gps') !== -1 || lower.indexOf('where') !== -1)) {
-        var parts = fact.split(/\s+(?:is associated with|lives in|is in|at)\s+/i);
-        var place = parts.length > 1 ? parts[parts.length - 1].trim() : fact;
-        setGpsDestination(place, false);
-        return callback('I remember "' + fact + '". Setting your GPS toward ' + place + ' now!');
-      }
-    }
-
-    if (lower.indexOf('where') !== -1 && (lower.indexOf('park') !== -1 || lower.indexOf('stop') !== -1 || lower.indexOf('last') !== -1 || lower.indexOf('went') !== -1)) {
-      var parkEv = null;
-      for (var j = evs.length - 1; j >= 0; j--) {
-        if (evs[j].type.indexOf('OFF') !== -1 || evs[j].type.indexOf('GPS') !== -1 || evs[j].type.indexOf('OPENED') !== -1) {
-          parkEv = evs[j];
-          break;
-        }
-      }
-      if (parkEv) {
-        var dt = new Date(parkEv.timestamp).toLocaleString();
-        return callback('Your last recorded log was ' + parkEv.type + ' (' + parkEv.detail + ') around ' + dt + ' near coordinates ' + Number(parkEv.lat).toFixed(4) + ', ' + Number(parkEv.lon).toFixed(4) + '.');
-      }
-      return callback('I do not have a previous parking log saved yet. Turn ignition ON and OFF or log an event in History.');
-    }
-
-    var gpsMatch = userText.match(/(?:set (?:the )?gps (?:for|to)|take me to|head to|navigate to)\s+(.+)/i);
-    if (gpsMatch) {
-      var dest = gpsMatch[1].replace(/[.?!]+$/, '').trim();
-      setGpsDestination(dest, false);
-      return callback('Got it—setting GPS destination to ' + dest + '.');
-    }
-
-    if (mems.length > 0) {
-      return callback('I heard you say: "' + userText + '". Add a free Gemini API key in the History tab for live Google Search and full AI chat—or tell me who or where you want to go!');
-    }
-    return callback('I heard: "' + userText + '". Add a free Gemini API key in the History tab to search Google and chat with full AI memory.');
-  }
-
 
   // =========================================================================
   // SOPHIE: instant sensor readings + actions (work offline, no AI key needed)
@@ -1538,7 +1475,6 @@ document.addEventListener('DOMContentLoaded', function() {
   function askCarCoPilot(userText) {
     var cleanInput = (userText || '').trim();
     if (!cleanInput) return;
-
     addChatMessage('user', cleanInput);
     autoExtractFactsFromSentence(cleanInput);
 
@@ -1547,91 +1483,22 @@ document.addEventListener('DOMContentLoaded', function() {
     talkBtn.classList.remove('listening');
     talkBtn.classList.add('thinking');
     talkBtn.textContent = 'THINKING...';
-    replyEl.textContent = 'Thinking: "' + cleanInput + '"';
+    replyEl.textContent = 'Checking local car information…';
 
     var localReply = sophieLocalIntent(cleanInput);
-    if (localReply) { finishCoPilotTurn(localReply); return; }
+    if (localReply) {
+      finishCoPilotTurn(localReply);
+      return;
+    }
 
-    // General questions are not sent to Gemini. Keep them for a future online-search feature.
     var pending = [];
     try { pending = JSON.parse(localStorage.getItem('sophie_pending_online_questions') || '[]'); } catch (e) {}
     pending.push({ question: cleanInput, savedAt: new Date().toISOString() });
     try { localStorage.setItem('sophie_pending_online_questions', JSON.stringify(pending.slice(-50))); } catch (e) {}
+
     finishCoPilotTurn(navigator.onLine
-      ? "That's outside my built-in car functions. I haven't used Gemini or any tokens. I've saved your question so we can add online searching later."
-      : "I'm not connected to the internet right now. I've saved that question so it can be searched when we're connected again.");
-    return;
-
-    getRecentContextArrays(function(mems, chats, evs) {
-      if (!navigator.onLine) {
-        handleOfflineSmartFallback(cleanInput, mems, evs, function(replyText) {
-          finishCoPilotTurn(replyText);
-        });
-        return;
-      }
-
-      var memSummary = mems.slice(-25).map(function(m) { return '- ' + m.fact; }).join('\n') || 'None saved yet.';
-      var recentChat = chats.slice(-14).map(function(c) { return (c.role === 'user' ? 'Driver' : 'Sophie') + ': ' + c.text; }).join('\n');
-      var recentEvs = evs.slice(-8).map(function(v) { return v.type + ' (' + v.detail + ') at ' + v.timestamp; }).join('; ');
-
-      var systemPrompt = [
-        'You are Sophie, the friendly AI co-pilot living inside a 1993 Toyota Hilux Surf. Your name is Sophie.',
-        'Speak naturally, warmly, and concisely (1-3 sentences) so it sounds great spoken aloud while driving.',
-        'Sensors are ' + (sophieLive() ? 'LIVE' : 'DISCONNECTED (all values are zero - tell the driver if they ask for readings)') + '. Speed ' + latestTelemetry.speed + ' km/h, RPM ' + latestTelemetry.rpm + ', Coolant ' + latestTelemetry.cool + ' C, Oil ' + latestTelemetry.oilPsi + ' PSI / ' + latestTelemetry.oilTemp + ' C, EGT ' + latestTelemetry.egt + ' C, Boost ' + latestTelemetry.boost + ' PSI, Transmission ' + latestTelemetry.atf + ' C, Fuel ' + latestTelemetry.fuel + '%, Battery ' + latestTelemetry.volts + ' V, GPS lat ' + latestTelemetry.lat + ', lon ' + latestTelemetry.lon + '.',
-        'Remembered People, Places & Car Facts:\n' + memSummary,
-        'Recent Car Events: ' + recentEvs,
-        'If the user asks to set GPS, navigate to, or head to a place or person, include [GPS: Destination Name] at the end of your reply.',
-        'If the user shares a lasting fact about a friend, place, or preference, include [MEM: Concise Fact] at the end of your reply.',
-        'To open a screen include [TAB: main|sensors|map|media|start|history]. To switch the demo simulator include [SIM: on] or [SIM: off]. For the rear camera include [RCAM: open] or [RCAM: close]. Only use these when the driver asks.',
-        'You cannot start the engine or control the vehicle itself. Never use markdown, asterisks or lists - your reply is spoken aloud.'
-      ].join('\n');
-
-      var endpoint = '/api/chat';
-      var payload = {
-        system_instruction: { parts: [{ text: systemPrompt }] },
-        contents: [
-          {
-            role: 'user',
-            parts: [{ text: (recentChat ? 'Prior conversation:\n' + recentChat + '\n\n' : '') + 'Driver now says: ' + cleanInput }]
-          }
-        ],
-        tools: [{ google_search: {} }]
-      };
-
-      fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      })
-      .then(function(res) {
-        return res.json().then(function(data) {
-          if (!res.ok) throw new Error((data && data.error) || ('AI request failed (HTTP ' + res.status + ')'));
-          return data;
-        });
-      })
-      .then(function(data) {
-        var rawReply = '';
-        if (data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) {
-          rawReply = data.candidates[0].content.parts.map(function(p) { return p.text || ''; }).join(' ').trim();
-        }
-        if (!rawReply) {
-          handleOfflineSmartFallback(cleanInput, mems, evs, function(fb) { finishCoPilotTurn(fb); });
-          return;
-        }
-
-        var gpsTag = rawReply.match(/\[GPS:\s*([^\]]+)\]/i);
-        var memTag = rawReply.match(/\[MEM:\s*([^\]]+)\]/i);
-        if (memTag && memTag[1]) addMemoryItem(memTag[1].trim());
-        if (gpsTag && gpsTag[1]) setGpsDestination(gpsTag[1].trim(), false);
-        runSophieTags(rawReply);
-
-        var spokenClean = rawReply.replace(/\[GPS:[^\]]+\]/gi, '').replace(/\[MEM:[^\]]+\]/gi, '').replace(/\[(TAB|SIM|RCAM):[^\]]+\]/gi, '').trim();
-        finishCoPilotTurn(spokenClean);
-      })
-      .catch(function(err) {
-        finishCoPilotTurn('I could not reach Gemini: ' + (err && err.message ? err.message : 'connection error') + '. Please check the AI setup in Vercel.');
-      });
-    });
+      ? "I can handle the car's built-in functions locally. That question needs an internet search, which isn't part of my offline car system yet. I've saved it for later."
+      : "I'm not connected to the internet right now. I've saved your question so it can be searched when we're connected again.");
   }
 
   function finishCoPilotTurn(replyText) {
