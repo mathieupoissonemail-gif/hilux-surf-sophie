@@ -1,0 +1,17 @@
+{
+  "name": "hilux-surf-sophie",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Sophie offline-first Hilux Surf co-pilot",
+  "scripts": {
+    "android:add": "cap add android",
+    "android:sync": "cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "9.0.0",
+    "@capacitor/core": "9.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "9.0.0"
+  }
+}

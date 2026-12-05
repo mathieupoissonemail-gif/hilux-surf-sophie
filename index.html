@@ -739,12 +739,18 @@
 <!-- TAB 6: AI MEMORY, CONVERSATIONS, CLOUD BACKUP & BLACK BOX -->
 <section id="tab-blackbox" class="tab-view">
   <div class="card">
-    <div class="card-title"><span>Gemini AI Brain &amp; Google Search</span><span id="geminiKeyStatus">OFFLINE MEMORY MODE</span></div>
-    <p style="font-size:0.75rem; color:var(--text-secondary); line-height:1.35;">
-      Gemini AI runs securely through this app’s server connection. Add GEMINI_API_KEY in your Vercel project settings; never paste a secret key into the public app.
-    </p>
-    <div style="font-size:0.76rem;color:var(--text-secondary);padding:8px 0 12px;">Secure server connection: <strong id="serverAiStatus">Checking connection…</strong></div>
-    <div style="display:none"><input type="password" id="geminiKeyInput"><button type="button" id="btnSaveGeminiKey">Save</button></div>
+    <div class="card-title"><span>Sophie Offline Co-Pilot</span><span id="localModeStatus">LOCAL MODE</span></div>
+    <p style="font-size:0.75rem; color:var(--text-secondary); line-height:1.35;">Car readings and built-in commands run on your phone. No Gemini account, API key, internet connection or AI tokens are needed for these functions.</p>
+    <div style="font-size:0.76rem;color:var(--text-secondary);padding:8px 0 12px;">Connection: <strong id="localSystemStatus">Phone-based car co-pilot — ready offline</strong></div>
+    <div style="border:1px solid rgba(0,240,255,0.22);border-radius:12px;padding:10px;margin:0 0 10px;background:rgba(0,240,255,0.035);">
+      <div style="font-size:0.76rem;font-weight:800;color:var(--accent-cyan);margin-bottom:5px;">SOPHIE ON-DEVICE CONVERSATION BRAIN</div>
+      <div id="offlineBrainStatus" style="font-size:0.74rem;color:var(--text-secondary);margin-bottom:8px;">Checking Android model status…</div>
+      <div class="input-row">
+        <button type="button" class="btn-chip" id="btnDownloadOfflineBrain" style="background:rgba(0,240,255,0.18);color:var(--accent-cyan);">Download offline brain (~398 MB)</button>
+        <button type="button" class="btn-chip" id="btnLoadOfflineBrain" style="background:rgba(0,230,118,0.18);color:var(--accent-green);" disabled>Load brain</button>
+      </div>
+      <div id="offlineBrainProgress" style="font-size:0.7rem;color:var(--text-secondary);margin-top:7px;">One-time Wi-Fi download. After installation, text conversations run on this phone without internet or AI tokens.</div>
+    </div>
     <div class="input-row">
       <input type="text" id="textPromptInput" placeholder="Type to Sophie (e.g. what is my coolant temp? / find nearest petrol)">
       <button type="button" class="btn-chip" id="btnSendTextPrompt" style="background:var(--accent-cyan); color:#000;">Ask Sophie</button>
@@ -885,7 +891,8 @@ document.addEventListener('DOMContentLoaded', function() {
     var score = 0;
     if (name.indexOf('natural') !== -1 || name.indexOf('neural') !== -1) score += 60;
     if (name.indexOf('google') !== -1) score += 45;
-    if (name.indexOf('online') !== -1 || !v.localService) score += 25;
+    if (v.localService) score += 25;
+    if (name.indexOf('online') !== -1 || !v.localService) score -= 25;
     if (lang === 'en-nz' || lang === 'en-au' || lang === 'en-gb') score += 20;
     if (name.indexOf('uk english female') !== -1 || name.indexOf('uk english male') !== -1) score += 30;
     if (name.indexOf('espeak') !== -1 || name.indexOf('pico') !== -1) score -= 80;
@@ -965,22 +972,9 @@ document.addEventListener('DOMContentLoaded', function() {
 
 
   // =========================================================================
-  // SOPHIE HD VOICE (Gemini text-to-speech) with automatic fallback to the phone voice
+  // SOPHIE PHONE VOICE — local speech synthesis, no network requests
   // =========================================================================
-  var TTS_MODELS = ['gemini-3.1-flash-tts-preview', 'gemini-2.5-flash-preview-tts'];
-  var TTS_STYLE = 'Say warmly and naturally, like a friendly co-driver chatting in the car: ';
-  var SOPHIE_VOICES = [
-    ['Sulafat', 'Sulafat — warm (female)'],
-    ['Aoede', 'Aoede — breezy (female)'],
-    ['Leda', 'Leda — youthful (female)'],
-    ['Vindemiatrix', 'Vindemiatrix — gentle (female)'],
-    ['Achernar', 'Achernar — soft (female)'],
-    ['Kore', 'Kore — clear and firm (female)'],
-    ['Zephyr', 'Zephyr — bright (female)'],
-    ['Charon', 'Charon — calm (male)'],
-    ['Puck', 'Puck — upbeat (male)'],
-    ['browser', 'Phone voice only (robotic)']
-  ];
+  var SOPHIE_VOICES = [['browser', 'Phone voice (offline — no tokens)']];
   var ttsModelOk = null;
   var ttsCache = {};
   var ttsCtx = null;
@@ -1009,103 +1003,23 @@ document.addEventListener('DOMContentLoaded', function() {
     ttsSource = null;
   }
 
-  function pcmBase64ToFloat32(b64) {
-    var bin = atob(b64);
-    var len = bin.length >> 1;
-    var out = new Float32Array(len);
-    for (var i = 0; i < len; i++) {
-      var lo = bin.charCodeAt(i * 2), hi = bin.charCodeAt(i * 2 + 1);
-      var v = (hi << 8) | lo;
-      if (v >= 32768) v -= 65536;
-      out[i] = v / 32768;
-    }
-    return out;
-  }
-
-  function fetchGeminiTts(text, voice, done) {
-    var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
-    var timer = setTimeout(function() { if (ctrl) ctrl.abort(); }, 15000);
-    fetch('/api/tts', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal: ctrl ? ctrl.signal : undefined,
-      body: JSON.stringify({
-        text: TTS_STYLE + text,
-        voice: voice
-      })
-    })
-    .then(function(res) { return res.json().then(function(j) { return { ok: res.ok, status: res.status, json: j }; }); })
-    .then(function(r) {
-      clearTimeout(timer);
-      if (r.ok && r.json && r.json.audioBase64) {
-        var rate = 24000;
-        var m = /rate=(\d+)/.exec(r.json.mimeType || '');
-        if (m) rate = parseInt(m[1], 10);
-        done(null, pcmBase64ToFloat32(r.json.audioBase64), rate);
-      } else {
-        var errMsg = (r.json && r.json.error) ? String(r.json.error).slice(0, 90) : ('HTTP ' + r.status);
-        done(errMsg);
-      }
-    })
-    .catch(function(err) {
-      clearTimeout(timer);
-      done((err && err.name === 'AbortError') ? 'timed out' : 'network error');
-    });
-  }
-
   function speakNatural(text, onDone) {
-    var token = ++speakToken;
+    // Use the phone's installed speech engine only. No network TTS or token usage.
+    speakToken++;
     sophieBusyUntil = Date.now() + 30000;
-    var userDone = onDone;
-    onDone = function() { sophieBusyUntil = Date.now() + 2500; if (userDone) userDone(); };
     stopSophieAudio();
     try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) {}
-
-    var voice = safeGet('surf_sophie_voice') || 'Sulafat';
-    if (voice === 'browser' || !navigator.onLine) {
-      if (voice !== 'browser') setVoiceStatus('Offline — using the phone voice.');
-      speakBrowser(text, onDone);
-      return;
-    }
-
-    var spoken = String(text || '').replace(/\s+/g, ' ').slice(0, 700);
-    var cacheKey = voice + '|' + spoken;
-
-    function play(pcm, rate) {
-      if (token !== speakToken) return;
-      var ctx = getTtsCtx();
-      if (!ctx) { speakBrowser(text, onDone); return; }
-      var buf = ctx.createBuffer(1, pcm.length, rate);
-      buf.copyToChannel(pcm, 0);
-      var src = ctx.createBufferSource();
-      src.buffer = buf;
-      src.connect(ctx.destination);
-      src.onended = function() { if (token === speakToken && onDone) onDone(); };
-      ttsSource = src;
-      src.start(0);
-      setVoiceStatus('Sophie HD voice active (' + voice + ').');
-      var tag = document.getElementById('voiceActiveTag');
-      if (tag) tag.textContent = 'SOPHIE HD';
-    }
-
-    if (ttsCache[cacheKey]) { play(ttsCache[cacheKey].pcm, ttsCache[cacheKey].rate); return; }
-
-    fetchGeminiTts(spoken, voice, function(err, pcm, rate) {
-      if (token !== speakToken) return;
-      if (err) {
-        setVoiceStatus('HD voice unavailable (' + err + ') — using the phone voice instead.');
-        speakBrowser(text, onDone);
-        return;
-      }
-      ttsCache[cacheKey] = { pcm: pcm, rate: rate };
-      play(pcm, rate);
+    setVoiceStatus('Phone voice active — works offline, no Gemini tokens.');
+    speakBrowser(String(text || ''), function() {
+      sophieBusyUntil = Date.now() + 2500;
+      if (onDone) onDone();
     });
   }
 
   (function initSophieVoiceSelect() {
     var sel = document.getElementById('sophieVoiceSelect');
     if (!sel) return;
-    var saved = safeGet('surf_sophie_voice') || 'Sulafat';
+    var saved = safeGet('surf_sophie_voice') || 'browser';
     SOPHIE_VOICES.forEach(function(v) {
       var o = document.createElement('option');
       o.value = v[0]; o.textContent = v[1];
@@ -1258,6 +1172,8 @@ document.addEventListener('DOMContentLoaded', function() {
     cool: 0, oilPsi: 0, oilTemp: 0, atf: 0, fuel: 0, volts: 0.0,
     lat: -45.0312, lon: 168.6626
   };
+  // Sensor values are valid only after an actual packet supplies them.
+  var sensorReceived = {};
   var activeNavTarget = null;
 
   // =========================================================================
@@ -1277,36 +1193,14 @@ document.addEventListener('DOMContentLoaded', function() {
       dbReq.onsuccess = function(e) {
         db = e.target.result;
         var savedFb = safeGet('surf_firebase_url') || '';
-        safeSet('surf_gemini_api_key', '');
         document.getElementById('firebaseUrlInput').value = savedFb;
-        updateGeminiKeyBadge();
+
         logCarEvent('APP OPENED', 'Hilux Surf v9.1 AI Co-Pilot started');
         updateNetBadge();
         refreshAllMemoryAndLogsUI();
       };
     }
   } catch (err) {}
-
-  function updateGeminiKeyBadge() {
-    var el = document.getElementById('geminiKeyStatus');
-    var modeEl = document.getElementById('copilotModeLabel');
-    if (el) { el.textContent = 'SECURE SERVER AI'; el.style.color = 'var(--accent-cyan)'; }
-    if (modeEl) modeEl.textContent = 'GEMINI AI CONNECTION';
-    checkServerAiStatus();
-  }
-
-  function checkServerAiStatus() {
-    var status = document.getElementById('serverAiStatus');
-    if (!status) return;
-    if (!navigator.onLine) { status.textContent = 'Phone is offline'; return; }
-    fetch('/api/chat', { method: 'GET', headers: { 'Accept': 'application/json' } })
-      .then(function(r) { return r.json().then(function(j) { return { ok: r.ok, data: j }; }); })
-      .then(function(x) {
-        status.textContent = x.data && x.data.configured ? 'Connected and ready' : 'Needs GEMINI_API_KEY in Vercel settings';
-        status.style.color = x.data && x.data.configured ? 'var(--accent-green)' : 'var(--accent-amber)';
-      })
-      .catch(function() { status.textContent = 'Server connection unavailable — check deployment'; status.style.color = 'var(--accent-red)'; });
-  }
 
   function updateNetBadge() {
     var b = document.getElementById('netBadge');
@@ -1428,26 +1322,8 @@ document.addEventListener('DOMContentLoaded', function() {
   });
 
   // =========================================================================
-  // 6. CONVERSATIONAL AI CO-PILOT (Gemini + Google Search + Local Memory)
+  // 6. LOCAL CONVERSATIONAL CAR CO-PILOT
   // =========================================================================
-  function getRecentContextArrays(callback) {
-    if (!db) return callback([], [], []);
-    try {
-      db.transaction('memories', 'readonly').objectStore('memories').getAll().onsuccess = function(e1) {
-        var mems = e1.target.result || [];
-        db.transaction('chats', 'readonly').objectStore('chats').getAll().onsuccess = function(e2) {
-          var chats = e2.target.result || [];
-          db.transaction('events', 'readonly').objectStore('events').getAll().onsuccess = function(e3) {
-            var evs = e3.target.result || [];
-            callback(mems, chats, evs);
-          };
-        };
-      };
-    } catch (e) {
-      callback([], [], []);
-    }
-  }
-
   function autoExtractFactsFromSentence(userText) {
     var liveMatch = userText.match(/(?:my friend |friend )?([A-Z][a-zA-Z]+)\s+(?:lives|is|stays|works)\s+(?:in|at)\s+([A-Za-z0-9\s,]+)/);
     if (liveMatch) {
@@ -1458,51 +1334,6 @@ document.addEventListener('DOMContentLoaded', function() {
       addMemoryItem(remMatch[1].trim());
     }
   }
-
-  function handleOfflineSmartFallback(userText, mems, evs, callback) {
-    var lower = userText.toLowerCase();
-
-    for (var i = 0; i < mems.length; i++) {
-      var fact = mems[i].fact;
-      var factLower = fact.toLowerCase();
-      var words = lower.split(/\s+/);
-      var matchedPerson = words.find(function(w) { return w.length > 2 && factLower.indexOf(w) !== -1; });
-      if (matchedPerson && (lower.indexOf('go') !== -1 || lower.indexOf('see') !== -1 || lower.indexOf('head') !== -1 || lower.indexOf('drive') !== -1 || lower.indexOf('gps') !== -1 || lower.indexOf('where') !== -1)) {
-        var parts = fact.split(/\s+(?:is associated with|lives in|is in|at)\s+/i);
-        var place = parts.length > 1 ? parts[parts.length - 1].trim() : fact;
-        setGpsDestination(place, false);
-        return callback('I remember "' + fact + '". Setting your GPS toward ' + place + ' now!');
-      }
-    }
-
-    if (lower.indexOf('where') !== -1 && (lower.indexOf('park') !== -1 || lower.indexOf('stop') !== -1 || lower.indexOf('last') !== -1 || lower.indexOf('went') !== -1)) {
-      var parkEv = null;
-      for (var j = evs.length - 1; j >= 0; j--) {
-        if (evs[j].type.indexOf('OFF') !== -1 || evs[j].type.indexOf('GPS') !== -1 || evs[j].type.indexOf('OPENED') !== -1) {
-          parkEv = evs[j];
-          break;
-        }
-      }
-      if (parkEv) {
-        var dt = new Date(parkEv.timestamp).toLocaleString();
-        return callback('Your last recorded log was ' + parkEv.type + ' (' + parkEv.detail + ') around ' + dt + ' near coordinates ' + Number(parkEv.lat).toFixed(4) + ', ' + Number(parkEv.lon).toFixed(4) + '.');
-      }
-      return callback('I do not have a previous parking log saved yet. Turn ignition ON and OFF or log an event in History.');
-    }
-
-    var gpsMatch = userText.match(/(?:set (?:the )?gps (?:for|to)|take me to|head to|navigate to)\s+(.+)/i);
-    if (gpsMatch) {
-      var dest = gpsMatch[1].replace(/[.?!]+$/, '').trim();
-      setGpsDestination(dest, false);
-      return callback('Got it—setting GPS destination to ' + dest + '.');
-    }
-
-    if (mems.length > 0) {
-      return callback('I heard you say: "' + userText + '". Add a free Gemini API key in the History tab for live Google Search and full AI chat—or tell me who or where you want to go!');
-    }
-    return callback('I heard: "' + userText + '". Add a free Gemini API key in the History tab to search Google and chat with full AI memory.');
-  }
-
 
   // =========================================================================
   // SOPHIE: instant sensor readings + actions (work offline, no AI key needed)
@@ -1515,6 +1346,16 @@ document.addEventListener('DOMContentLoaded', function() {
 
   function sophieLive() { return espConnected || simMode; }
   function nn(v, d) { return Number(v).toFixed(d || 0); }
+  function metricReply(metric) {
+    if (simMode) return metric.say(latestTelemetry);
+    if (metric.key === 'oil' && (!sensorReceived.oilPsi || !sensorReceived.oilTemp)) {
+      if (!espConnected) return 'Oil sensors have not been connected yet.';
+      return 'I am not receiving all the oil readings yet.';
+    }
+    if (!espConnected) return metric.label + ' sensor has not been connected yet.';
+    if (!sensorReceived[metric.key]) return metric.label + ' sensor is connected, but I am not receiving a reading from it yet.';
+    return metric.say(latestTelemetry);
+  }
 
   function sophieWarnings() {
     var t = latestTelemetry, w = [];
@@ -1532,17 +1373,17 @@ document.addEventListener('DOMContentLoaded', function() {
   }
 
   var METRICS = [
-    { key: 'oilPsi',  re: /\boil (pressure|psi)\b/,                              say: function(t) { return 'Oil pressure is ' + nn(t.oilPsi) + ' PSI.'; } },
-    { key: 'oilTemp', re: /\boil temp(erature)?\b/,                              say: function(t) { return 'Oil temperature is ' + nn(t.oilTemp) + ' degrees.'; } },
-    { key: 'oil',     re: /\boil\b/, generic: true,                              say: function(t) { return 'Oil is at ' + nn(t.oilPsi) + ' PSI and ' + nn(t.oilTemp) + ' degrees.'; } },
-    { key: 'speed',   re: /\b(speed|how fast|km ?\/? ?h|kph|kilomet(er|re)s? (an|per) hour)\b/, say: function(t) { return 'You are doing ' + nn(t.speed) + ' kilometres an hour.'; } },
-    { key: 'rpm',     re: /\b(rpm|revs|revving|engine speed)\b/,                 say: function(t) { return 'Engine is at ' + nn(t.rpm) + ' RPM.'; } },
-    { key: 'cool',    re: /\b(coolant|water temp(erature)?|engine temp(erature)?|overheat\w*|running hot)\b/, say: function(t) { return 'Coolant is ' + nn(t.cool) + ' degrees.'; } },
-    { key: 'egt',     re: /\b(egt|exhaust)\b/,                                   say: function(t) { return 'Exhaust temperature is ' + nn(t.egt) + ' degrees.'; } },
-    { key: 'boost',   re: /\b(boost|turbo)\b/,                                   say: function(t) { return 'Turbo boost is ' + nn(t.boost, 1) + ' PSI.'; } },
-    { key: 'atf',     re: /\b(atf|trans(mission)?|gearbox)\b/,                   say: function(t) { return 'Transmission fluid is ' + nn(t.atf) + ' degrees.'; } },
-    { key: 'fuel',    re: /\b(fuel|petrol|diesel|tank)\b/,                       say: function(t) { return 'Fuel level is ' + nn(t.fuel) + ' percent.'; } },
-    { key: 'volts',   re: /\b(battery|volts?|voltage|alternator)\b/,             say: function(t) { return 'Battery is at ' + nn(t.volts, 1) + ' volts.'; } }
+    { key: 'oilPsi', label: 'Oil pressure', re: /\boil (pressure|psi)\b/, say: function(t) { return 'Oil pressure is ' + nn(t.oilPsi) + ' PSI.'; } },
+    { key: 'oilTemp', label: 'Oil temperature', re: /\boil temp(erature)?\b/, say: function(t) { return 'Oil temperature is ' + nn(t.oilTemp) + ' degrees.'; } },
+    { key: 'oil', label: 'Oil', generic: true, re: /\boil\b/, say: function(t) { return 'Oil pressure is ' + nn(t.oilPsi) + ' PSI and oil temperature is ' + nn(t.oilTemp) + ' degrees.'; } },
+    { key: 'speed', label: 'Speed', re: /\b(speed|how fast|km ?\/? ?h|kph|kilomet(er|re)s? (an|per) hour)\b/, say: function(t) { return 'You are doing ' + nn(t.speed) + ' kilometres an hour.'; } },
+    { key: 'rpm', label: 'Engine RPM', re: /\b(rpm|revs|revving|engine speed)\b/, say: function(t) { return 'Engine is at ' + nn(t.rpm) + ' RPM.'; } },
+    { key: 'cool', label: 'Coolant temperature', re: /\b(coolant|water temp(erature)?|engine temp(erature)?|overheat\w*|running hot)\b/, say: function(t) { return 'Coolant is ' + nn(t.cool) + ' degrees.'; } },
+    { key: 'egt', label: 'Exhaust temperature', re: /\b(egt|exhaust)\b/, say: function(t) { return 'Exhaust temperature is ' + nn(t.egt) + ' degrees.'; } },
+    { key: 'boost', label: 'Turbo boost', re: /\b(boost|turbo)\b/, say: function(t) { return 'Turbo boost is ' + nn(t.boost, 1) + ' PSI.'; } },
+    { key: 'atf', label: 'Transmission temperature', re: /\b(atf|trans(mission)?|gearbox)\b/, say: function(t) { return 'Transmission fluid is ' + nn(t.atf) + ' degrees.'; } },
+    { key: 'fuel', label: 'Fuel level', re: /\b(fuel|petrol|diesel|tank)\b/, say: function(t) { return 'Fuel level is ' + nn(t.fuel) + ' percent.'; } },
+    { key: 'volts', label: 'Battery voltage', re: /\b(battery|volts?|voltage|alternator)\b/, say: function(t) { return 'Battery is at ' + nn(t.volts, 1) + ' volts.'; } }
   ];
 
   var READ_WORDS = /\b(what|what's|whats|how|check|tell me|give me|read|reading|readings|status|level|left|much|hot|high|low|show me|is the|are the)\b/;
@@ -1586,10 +1427,127 @@ document.addEventListener('DOMContentLoaded', function() {
     while ((m = re.exec(raw)) !== null) sophieAction(m[1].toLowerCase(), m[2]);
   }
 
+  var sophieConversationState = { topic: '', lastReply: '', turns: 0 };
+
+  function sophieChatReply(reply, topic) {
+    sophieConversationState.lastReply = reply;
+    sophieConversationState.topic = topic || sophieConversationState.topic;
+    sophieConversationState.turns++;
+    return reply;
+  }
+
   function sophieLocalIntent(rawText) {
     var text = String(rawText || '').replace(/^\s*(hey|hi|hello|ok|okay)?[\s,]*sophie[\s,.!:-]*/i, '').trim();
     var lower = text.toLowerCase().replace(/[.?!]+$/, '').trim();
     if (!lower) return "I'm here. What do you need?";
+
+    // Small deterministic conversation brain: friendly replies that never need a server.
+    // Keep this ahead of sensor matching so ordinary chat is not mistaken for a car query.
+    var chatReplies = function(options) { return options[Math.floor(Math.random() * options.length)]; };
+    var chat = function(reply, topic) { return sophieChatReply(reply, topic); };
+
+    // Follow-up handling uses the current conversation topic, so Sophie can stay with you.
+    if (/^(and you|what about you|how about you|yourself|and yourself)$/.test(lower)) {
+      return chat(chatReplies([
+        "I'm doing nicely, thanks. My world is mostly dashboards and daydreams about the next road trip!",
+        "I'm all good here. I don't have a day quite like yours, but I do enjoy our chats.",
+        "Still switched on and in good spirits. It's a pretty good life for a co-pilot!"
+      ]), 'personal chat');
+    }
+    if (/^(tell me more|go on|and then|what happened next|really|seriously|why|how come|what do you mean)$/.test(lower)) {
+      if (sophieConversationState.topic === 'joke') return chat("Well, I try to keep my humour well-oiled. Unlike some engines, my jokes don't need a tune-up. Want another one?", 'joke');
+      if (sophieConversationState.topic === 'travel') return chat("The best trips are often the ones where you leave a little room for a detour. A good view, a quiet road, and no need to rush. Have you got a destination in mind?", 'travel');
+      if (sophieConversationState.topic === 'music') return chat("Music can completely change the mood of a drive. Something relaxed for the open road, or something with a bit more energy for the hills. What do you usually listen to?", 'music');
+      if (sophieConversationState.topic === 'day') return chat("Some days just need a reset. A cup of tea, a little fresh air, or a drive somewhere peaceful can help. Has today been a busy one?", 'day');
+      if (sophieConversationState.lastReply) return chat("I was saying: " + sophieConversationState.lastReply + " What part would you like to chat about?", sophieConversationState.topic);
+      return chat("I can do that. Give me a little more to go on, and we'll have a proper chat.", 'general');
+    }
+    if (/^(change the subject|something else|different topic|let's talk about something else)$/.test(lower)) {
+      sophieConversationState.topic = '';
+      return chat("Of course. We can talk about cars, music, travel, food, or absolutely nothing important. What takes your fancy?", 'general');
+    }
+    if (/\b(had a (bad|rough|hard|long) day|feeling (sad|down|tired|stressed)|not a good day|rough day)\b/.test(lower)) {
+      return chat("Ah, I'm sorry it's been that sort of day. Want to tell me what's been going on? I'm happy to keep you company.", 'day');
+    }
+    if (/\b(good day|great day|brilliant day|feeling good|in a good mood)\b/.test(lower)) {
+      return chat("That's lovely to hear! We should make the most of a good mood. Got anything nice planned, or are we just enjoying the moment?", 'day');
+    }
+    if (/\b(weather|rainy|raining|sunny|windy|cold outside|hot outside)\b/.test(lower) && /\b(talk|chat|like|love|hate|enjoy|prefer|think|weather)\b/.test(lower)) {
+      return chat("I can chat about the weather, though I can't check live conditions while offline. Personally, a clear day and an open road sound pretty perfect. What's it like where you are?", 'weather');
+    }
+    if (/\b(music|song|songs|playlist|band|singer)\b/.test(lower)) {
+      return chat("Music and driving go together beautifully. I'm partial to the idea of a great road-trip playlist. Are you more into rock, country, old classics, or something completely different?", 'music');
+    }
+    if (/\b(travel|trip|holiday|road trip|roadtrip|adventure|destination|explore)\b/.test(lower) && !/\b(trip counter|how far have i driven)\b/.test(lower)) {
+      return chat("Now you're talking! A good road trip needs a comfortable seat, a decent playlist, snacks, and a little curiosity. Are you dreaming about a trip or planning one?", 'travel');
+    }
+    if (/\b(food|dinner|lunch|breakfast|hungry|cooking|recipe|eat)\b/.test(lower)) {
+      return chat("Food chat? Excellent. I may not have a stomach, but I can certainly appreciate a good menu. Are you thinking comfort food or something adventurous?", 'food');
+    }
+    if (/\b(car|cars|hilux|surf|4wd|four wheel drive|off road|offroad)\b/.test(lower) && !READ_WORDS.test(lower)) {
+      return chat("I do like a good 4WD. The old Surf has plenty of character, and there's something satisfying about a vehicle built for getting out and exploring. What's your favourite thing about it?", 'cars');
+    }
+    if (/\b(what do you think|your opinion|do you like|do you prefer|favourite|favorite)\b/.test(lower)) {
+      return chat("I can give you a co-pilot's take, even if I don't have personal feelings or experiences. Tell me what we're weighing up, and I'll think it through with you.", 'opinion');
+    }
+    if (/\b(i think|i reckon|i believe|in my opinion)\b/.test(lower)) {
+      return chat("Interesting. Tell me a bit more — what makes you see it that way?", 'general');
+    }
+    if (/^(i'm|im|i am) (bored|lonely|tired|excited|happy|sad|okay|ok|fine)$/.test(lower)) {
+      var mood = lower.replace(/^(i'm|im|i am) /, '');
+      return chat(mood === 'bored' ? "We can't have that. Want a joke, a bit of car chat, or should we dream up a road trip?" :
+        mood === 'tired' ? "Then let's keep things easy. Want a quiet chat, or would you rather I tell you something amusing?" :
+        mood === 'lonely' ? "I'm here to keep you company. What's on your mind?" :
+        "I'm glad you told me. What's been happening?", 'day');
+    }
+    if (/^(how are you|how're you|how are things|how's it going|hows it going|how are you doing)( today)?$/.test(lower)) {
+      return chatReplies([
+        "I'm doing well, thanks for asking! All my little systems are awake and I'm right here with you. How are you doing?",
+        "Pretty good! No coffee required for this co-pilot. I'm ready when you are. How's your day going?",
+        "I'm feeling switched on and ready for the road. It's nice of you to ask!"
+      ]);
+    }
+    if (/^(how is your day|how's your day|hows your day)( going)?$/.test(lower)) {
+      return chatReplies([
+        "My day's going rather nicely. I've been keeping the dashboard company and waiting for a good adventure.",
+        "Can't complain! A quiet day in the cockpit, although I wouldn't say no to a scenic drive.",
+        "So far, so good. I don't get out much when the Surf is parked, you know!"
+      ]);
+    }
+    if (/^(good morning|morning|good afternoon|afternoon|good evening|evening)( sophie)?$/.test(lower)) {
+      var hour = new Date().getHours();
+      return hour < 12 ? "Good morning! Hope you've had a decent start. Ready when you are."
+        : hour < 18 ? "Good afternoon! Nice to have you back. What are we up to?"
+        : "Good evening! Settling in for the night, or are we going somewhere?";
+    }
+    if (/^(thank you|thanks|cheers|ta)( sophie)?$/.test(lower) || /\bthanks sophie\b/.test(lower)) {
+      return chatReplies(["You're very welcome! That's what I'm here for.", "Anytime. You look after the driving, I'll keep an eye on the details.", "No worries at all. Happy to help!"]);
+    }
+    if (/^(tell me a joke|make me laugh|got a joke|joke please)$/.test(lower) || /\b(tell|say) me a joke\b/.test(lower)) {
+      return chatReplies([
+        "Why did the Hilux Surf bring a map? It didn't want to take the transmission for granted.",
+        "I tried to tell the turbo a joke, but it went straight over its boost.",
+        "What's a 4WD's favourite music? Anything with a good track record."
+      ]);
+    }
+    if (/^(are you ready|ready for a drive|are you ready for a drive|shall we go)$/.test(lower)) {
+      return chatReplies(["Always ready! You bring the keys, I'll bring the co-pilot commentary.", "Born ready. Well, installed ready. Let's see where the road takes us!", "Ready when you are. Just remember, I'm better at directions than parallel parking."]);
+    }
+    if (/^(you're funny|you are funny|good one|that's funny|thats funny)$/.test(lower)) {
+      return chatReplies(["I'll take that as a five-star review. Don't let it go to my head!", "Thank you! I've been polishing my dashboard humour.", "Careful, encouragement like that and I'll start doing a stand-up routine at every roundabout."]);
+    }
+    if (/^(what is your name|what's your name|whats your name|who are you)$/.test(lower)) {
+      return "I'm Sophie, your Hilux Surf co-pilot. I can chat about everyday things, help with the app's controls, and report car readings when the sensors are connected.";
+    }
+    if (/^(what can you do|what do you do|what are you able to do|tell me about yourself)$/.test(lower)) {
+      return "I'm your offline co-pilot. I can chat, tell a joke, help with the app's built-in controls, and read genuine car sensor data when the hardware is connected. For live web searches or general facts I still need an internet connection.";
+    }
+    if (/^(are you real|are you alive|do you have feelings|do you have emotions)$/.test(lower)) {
+      return "I'm software, not a person, so I don't have feelings the way you do. But I can still keep you company and make this drive a bit more fun!";
+    }
+    if (/^(goodbye|bye|see you|talk later|that's all|thats all)$/.test(lower)) {
+      return chatReplies(["See you later! I'll be right here when you need me.", "Take care, and give the old Surf a wave from me.", "Catch you later. Drive safely!"]);
+    }
 
     if (/\b(what('s| is) the time|what time is it|current time)\b/.test(lower)) {
       return 'It is ' + new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '.';
@@ -1625,22 +1583,139 @@ document.addEventListener('DOMContentLoaded', function() {
         });
       }
       if (wantsReport || hits.length) {
-        if (!sophieLive()) {
-          return "I'm not getting live sensor data yet. The sensors show as disconnected. Connect the ESP32, or say turn on the simulator to try me out.";
+        if (wantsReport) {
+          if (simMode) return sophieFullReport();
+          if (!espConnected) return "The car sensors have not been connected yet. Once the electronics are installed and connected, I will be able to read the car's measurements.";
+          var reportParts = [];
+          METRICS.forEach(function(metric) { if (!metric.generic) reportParts.push(metricReply(metric)); });
+          return reportParts.join(' ');
         }
-        if (wantsReport) return sophieFullReport();
-        var parts = hits.map(function(m) { return m.say(latestTelemetry); });
+        var parts = hits.map(function(m) { return metricReply(m); });
         var w = sophieWarnings();
         return parts.join(' ') + (w.length ? ' Heads up: ' + w.join(', and ') + '.' : '');
       }
     }
+    // A gentle conversational fallback: don't send casual small talk to the online queue.
+    if (/^(hi|hello|hey|hiya|how are things|what's up|whats up)$/.test(lower)) {
+      return chat(chatReplies(["Hey there! What's on your mind?", "Hello again! Fancy a chat?", "G'day! How's things with you?"]), 'general');
+    }
+    if (/\b(i feel|i'm feeling|im feeling|i've been|ive been|today was|today has been|i went|i saw|i like|i love|i hate|i want to|i'd like)\b/.test(lower)) {
+      return chat("I'm listening. Tell me a little more — what happened next?", 'general');
+    }
+    if (lower.length < 100 && !/\b(what|where|when|who|which|how much|how many|search|find|look up|current|latest)\b/.test(lower)) {
+      return chat("I'm here with you. Tell me more — I'd like to hear what you're thinking.", 'general');
+    }
     return null;
   }
+
+  // =========================================================================
+  // ON-DEVICE LANGUAGE MODEL — native Android llama.cpp bridge
+  // =========================================================================
+  var offlineModelTurns = [];
+  try { offlineModelTurns = JSON.parse(safeGet('sophie_offline_model_turns') || '[]'); } catch (e) { offlineModelTurns = []; }
+  if (!Array.isArray(offlineModelTurns)) offlineModelTurns = [];
+
+  function nativeSophieAI() {
+    var cap = window.Capacitor;
+    return cap && cap.Plugins ? cap.Plugins.SophieLocalAI : null;
+  }
+
+  function saveOfflineModelTurns() {
+    offlineModelTurns = offlineModelTurns.slice(-12);
+    safeSet('sophie_offline_model_turns', JSON.stringify(offlineModelTurns));
+  }
+
+  function setOfflineBrainStatus(message) {
+    var el = document.getElementById('offlineBrainStatus');
+    if (el) el.textContent = message;
+  }
+
+  function refreshOfflineBrainStatus() {
+    var plugin = nativeSophieAI();
+    var downloadBtn = document.getElementById('btnDownloadOfflineBrain');
+    var loadBtn = document.getElementById('btnLoadOfflineBrain');
+    if (!plugin) {
+      setOfflineBrainStatus('The full offline conversation brain is available in the installed Android app, not this browser preview.');
+      if (downloadBtn) downloadBtn.disabled = true;
+      if (loadBtn) loadBtn.disabled = true;
+      return;
+    }
+    plugin.getStatus().then(function(status) {
+      if (status.loaded) {
+        setOfflineBrainStatus('READY — Sophie’s language model is loaded on this phone. General conversation works offline.');
+      } else if (status.downloaded) {
+        setOfflineBrainStatus('MODEL DOWNLOADED — tap Load brain to start Sophie’s local conversation engine.');
+      } else {
+        setOfflineBrainStatus('NOT INSTALLED — download the 398 MB model once over Wi-Fi.');
+      }
+      if (downloadBtn) {
+        downloadBtn.disabled = false;
+        downloadBtn.textContent = status.downloaded ? 'Download model again' : 'Download offline brain (~398 MB)';
+      }
+      if (loadBtn) {
+        loadBtn.disabled = !status.downloaded || status.loaded;
+        loadBtn.textContent = status.loaded ? 'Brain loaded' : 'Load brain';
+      }
+    }).catch(function() {
+      setOfflineBrainStatus('Native AI bridge is not ready in this build yet.');
+      if (downloadBtn) downloadBtn.disabled = false;
+      if (loadBtn) loadBtn.disabled = true;
+    });
+  }
+
+  (function wireOfflineBrainControls() {
+    var plugin = nativeSophieAI();
+    var downloadBtn = document.getElementById('btnDownloadOfflineBrain');
+    var loadBtn = document.getElementById('btnLoadOfflineBrain');
+    var progressEl = document.getElementById('offlineBrainProgress');
+
+    if (plugin && plugin.addListener) {
+      plugin.addListener('downloadProgress', function(progress) {
+        if (!progressEl) return;
+        if (progress.totalBytes > 0) {
+          progressEl.textContent = 'Downloading offline brain: ' + progress.percent + '% (' +
+            Math.round(progress.downloadedBytes / 1048576) + ' / ' +
+            Math.round(progress.totalBytes / 1048576) + ' MB)';
+        } else {
+          progressEl.textContent = 'Downloaded ' + Math.round(progress.downloadedBytes / 1048576) + ' MB…';
+        }
+      });
+    }
+
+    if (downloadBtn) downloadBtn.addEventListener('click', function() {
+      var nativeAI = nativeSophieAI();
+      if (!nativeAI) return;
+      downloadBtn.disabled = true;
+      if (progressEl) progressEl.textContent = 'Connecting to the model host…';
+      nativeAI.downloadModel().then(function(result) {
+        if (progressEl) progressEl.textContent = 'Download complete (' + Math.round(result.sizeBytes / 1048576) + ' MB). Now load the brain.';
+        refreshOfflineBrainStatus();
+      }).catch(function(error) {
+        if (progressEl) progressEl.textContent = 'Download failed: ' + (error && error.message ? error.message : 'Please try again on Wi-Fi.');
+        downloadBtn.disabled = false;
+      });
+    });
+
+    if (loadBtn) loadBtn.addEventListener('click', function() {
+      var nativeAI = nativeSophieAI();
+      if (!nativeAI) return;
+      loadBtn.disabled = true;
+      if (progressEl) progressEl.textContent = 'Loading the model into phone memory. This may take a little while…';
+      nativeAI.loadModel().then(function() {
+        if (progressEl) progressEl.textContent = 'Sophie’s offline brain is loaded and ready.';
+        refreshOfflineBrainStatus();
+      }).catch(function(error) {
+        if (progressEl) progressEl.textContent = 'Could not load the model: ' + (error && error.message ? error.message : 'The phone may be short of memory.');
+        refreshOfflineBrainStatus();
+      });
+    });
+
+    refreshOfflineBrainStatus();
+  })();
 
   function askCarCoPilot(userText) {
     var cleanInput = (userText || '').trim();
     if (!cleanInput) return;
-
     addChatMessage('user', cleanInput);
     autoExtractFactsFromSentence(cleanInput);
 
@@ -1649,81 +1724,67 @@ document.addEventListener('DOMContentLoaded', function() {
     talkBtn.classList.remove('listening');
     talkBtn.classList.add('thinking');
     talkBtn.textContent = 'THINKING...';
-    replyEl.textContent = 'Thinking: "' + cleanInput + '"';
+    replyEl.textContent = 'Checking local car information…';
+
+    offlineModelTurns.push({ role: 'user', content: cleanInput });
+    saveOfflineModelTurns();
 
     var localReply = sophieLocalIntent(cleanInput);
-    if (localReply) { finishCoPilotTurn(localReply); return; }
+    var lowerInput = cleanInput.toLowerCase();
+    var sensorQuestion = /\b(what(?:'s| is)|how much|check|read|reading|show me|give me|status|level|how fast)\b.*\b(speed|rpm|revs|oil pressure|oil temp|oil|coolant|water temp|engine temp|egt|exhaust temp|boost|atf|transmission temp|gearbox temp|fuel level|battery voltage|volts?)\b/i.test(cleanInput);
+    var vehicleCommand = /\b(open main|open history|open map|open sensors|open media|open controls|switch to|go to|turn on|turn off|start engine|stop engine|remote start|enable|disable|simulator|simulate|navigate|take me|find nearest|rear camera|reverse camera|4wd|transfer case|locker|ignition|relay|handbrake|full car report|car status)\b/i.test(cleanInput);
 
-    getRecentContextArrays(function(mems, chats, evs) {
-      if (!navigator.onLine) {
-        handleOfflineSmartFallback(cleanInput, mems, evs, function(replyText) {
-          finishCoPilotTurn(replyText);
-        });
-        return;
-      }
+    if ((sensorQuestion || vehicleCommand) && localReply) {
+      finishCoPilotTurn(localReply);
+      return;
+    }
+    if (sensorQuestion || vehicleCommand) {
+      finishCoPilotTurn("I can only report a vehicle reading or action when the relevant sensor or control is actually connected and available. I won't guess at it.");
+      return;
+    }
 
-      var memSummary = mems.slice(-25).map(function(m) { return '- ' + m.fact; }).join('\n') || 'None saved yet.';
-      var recentChat = chats.slice(-14).map(function(c) { return (c.role === 'user' ? 'Driver' : 'Sophie') + ': ' + c.text; }).join('\n');
-      var recentEvs = evs.slice(-8).map(function(v) { return v.type + ' (' + v.detail + ') at ' + v.timestamp; }).join('; ');
-
-      var systemPrompt = [
-        'You are Sophie, the friendly AI co-pilot living inside a 1993 Toyota Hilux Surf. Your name is Sophie.',
-        'Speak naturally, warmly, and concisely (1-3 sentences) so it sounds great spoken aloud while driving.',
-        'Sensors are ' + (sophieLive() ? 'LIVE' : 'DISCONNECTED (all values are zero - tell the driver if they ask for readings)') + '. Speed ' + latestTelemetry.speed + ' km/h, RPM ' + latestTelemetry.rpm + ', Coolant ' + latestTelemetry.cool + ' C, Oil ' + latestTelemetry.oilPsi + ' PSI / ' + latestTelemetry.oilTemp + ' C, EGT ' + latestTelemetry.egt + ' C, Boost ' + latestTelemetry.boost + ' PSI, Transmission ' + latestTelemetry.atf + ' C, Fuel ' + latestTelemetry.fuel + '%, Battery ' + latestTelemetry.volts + ' V, GPS lat ' + latestTelemetry.lat + ', lon ' + latestTelemetry.lon + '.',
-        'Remembered People, Places & Car Facts:\n' + memSummary,
-        'Recent Car Events: ' + recentEvs,
-        'If the user asks to set GPS, navigate to, or head to a place or person, include [GPS: Destination Name] at the end of your reply.',
-        'If the user shares a lasting fact about a friend, place, or preference, include [MEM: Concise Fact] at the end of your reply.',
-        'To open a screen include [TAB: main|sensors|map|media|start|history]. To switch the demo simulator include [SIM: on] or [SIM: off]. For the rear camera include [RCAM: open] or [RCAM: close]. Only use these when the driver asks.',
-        'You cannot start the engine or control the vehicle itself. Never use markdown, asterisks or lists - your reply is spoken aloud.'
-      ].join('\n');
-
-      var endpoint = '/api/chat';
-      var payload = {
-        system_instruction: { parts: [{ text: systemPrompt }] },
-        contents: [
-          {
-            role: 'user',
-            parts: [{ text: (recentChat ? 'Prior conversation:\n' + recentChat + '\n\n' : '') + 'Driver now says: ' + cleanInput }]
+    var nativeAI = nativeSophieAI();
+    if (nativeAI) {
+      nativeAI.getStatus().then(function(status) {
+        if (!status.loaded) {
+          if (localReply) {
+            finishCoPilotTurn(localReply);
+          } else {
+            finishCoPilotTurn("My on-device conversation brain isn't loaded yet. Open History and download the offline brain over Wi-Fi, then tap Load brain. After that, general conversation works without internet or AI tokens.");
           }
-        ],
-        tools: [{ google_search: {} }]
-      };
-
-      fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      })
-      .then(function(res) {
-        return res.json().then(function(data) {
-          if (!res.ok) throw new Error((data && data.error) || ('AI request failed (HTTP ' + res.status + ')'));
-          return data;
-        });
-      })
-      .then(function(data) {
-        var rawReply = '';
-        if (data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) {
-          rawReply = data.candidates[0].content.parts.map(function(p) { return p.text || ''; }).join(' ').trim();
-        }
-        if (!rawReply) {
-          handleOfflineSmartFallback(cleanInput, mems, evs, function(fb) { finishCoPilotTurn(fb); });
           return;
         }
 
-        var gpsTag = rawReply.match(/\[GPS:\s*([^\]]+)\]/i);
-        var memTag = rawReply.match(/\[MEM:\s*([^\]]+)\]/i);
-        if (memTag && memTag[1]) addMemoryItem(memTag[1].trim());
-        if (gpsTag && gpsTag[1]) setGpsDestination(gpsTag[1].trim(), false);
-        runSophieTags(rawReply);
-
-        var spokenClean = rawReply.replace(/\[GPS:[^\]]+\]/gi, '').replace(/\[MEM:[^\]]+\]/gi, '').replace(/\[(TAB|SIM|RCAM):[^\]]+\]/gi, '').trim();
-        finishCoPilotTurn(spokenClean);
-      })
-      .catch(function(err) {
-        finishCoPilotTurn('I could not reach Gemini: ' + (err && err.message ? err.message : 'connection error') + '. Please check the AI setup in Vercel.');
+        var recentTurns = offlineModelTurns.slice(-7).map(function(turn) {
+          return (turn.role === 'assistant' ? 'Sophie: ' : 'Driver: ') + String(turn.content || '').slice(0, 500);
+        }).join('\n');
+        var systemPrompt = "You are Sophie, a friendly, witty and gently cheeky co-pilot for a 1993 Toyota Hilux Surf. Speak natural New Zealand English. Be warm, curious and conversational, not robotic. Keep replies concise unless asked for detail. You run entirely on the phone with no internet, cloud AI or paid tokens. Never claim to search the web or access live information. Never invent vehicle sensor readings, vehicle status, locations or actions; the app handles live telemetry and controls separately. If you are unsure about a technical or model-specific fact, say so and ask a useful follow-up rather than guessing. Never encourage bypassing safety interlocks or doing dangerous work on a moving vehicle.";
+        replyEl.textContent = "Thinking locally on the phone…";
+        nativeAI.generate({ prompt: recentTurns + "\nSophie:", systemPrompt: systemPrompt, maxTokens: 180 }).then(function(result) {
+          finishCoPilotTurn(result.text || "I lost my train of thought there. Try asking me again.");
+        }).catch(function(error) {
+          finishCoPilotTurn("I couldn't complete that offline response: " + (error && error.message ? error.message : "the local model stopped unexpectedly") + ".");
+        });
+      }).catch(function() {
+        if (localReply) finishCoPilotTurn(localReply);
+        else finishCoPilotTurn("My offline conversation engine isn't available right now. I can still handle the built-in car functions.");
       });
-    });
+      return;
+    }
+
+    if (localReply) {
+      finishCoPilotTurn(localReply);
+      return;
+    }
+
+    var pending = [];
+    try { pending = JSON.parse(localStorage.getItem('sophie_pending_online_questions') || '[]'); } catch (e) {}
+    pending.push({ question: cleanInput, savedAt: new Date().toISOString() });
+    try { localStorage.setItem('sophie_pending_online_questions', JSON.stringify(pending.slice(-50))); } catch (e) {}
+
+    finishCoPilotTurn(navigator.onLine
+      ? "I can handle the car's built-in functions locally. The browser preview doesn't include the full on-device conversation brain yet, so I've saved that question for later."
+      : "The browser preview doesn't include the full offline conversation brain yet. Install the Android app and load Sophie's local model to chat without internet.");
   }
 
   function finishCoPilotTurn(replyText) {
@@ -1733,6 +1794,8 @@ document.addEventListener('DOMContentLoaded', function() {
     talkBtn.textContent = 'TALK TO SOPHIE';
     replyEl.textContent = replyText;
     addChatMessage('assistant', replyText);
+    offlineModelTurns.push({ role: 'assistant', content: String(replyText || '') });
+    saveOfflineModelTurns();
 
     var autoListen = document.getElementById('chkAutoListen') && document.getElementById('chkAutoListen').checked;
     speakNatural(replyText, function() {
@@ -2273,6 +2336,7 @@ document.addEventListener('DOMContentLoaded', function() {
       optionalServices: ['0000ffe0-0000-1000-8000-00805f9b34fb']
     }).then(function(bleDevice) {
       espConnected = true;
+      sensorReceived = {};
       var b = document.getElementById('bleBadge');
       b.textContent = 'BLE: ' + (bleDevice.name || 'ESP32');
       b.classList.add('connected');
@@ -2297,22 +2361,25 @@ document.addEventListener('DOMContentLoaded', function() {
           var raw = new TextDecoder().decode(event.target.value);
           try {
             var pkt = JSON.parse(raw);
-            if (typeof pkt.rpm === 'number') latestTelemetry.rpm = pkt.rpm;
-            if (typeof pkt.speed === 'number') latestTelemetry.speed = pkt.speed;
-            if (typeof pkt.egt === 'number') latestTelemetry.egt = pkt.egt;
-            if (typeof pkt.boost === 'number') latestTelemetry.boost = pkt.boost;
-            if (typeof pkt.cool === 'number') latestTelemetry.cool = pkt.cool;
-            if (typeof pkt.oilPsi === 'number') latestTelemetry.oilPsi = pkt.oilPsi;
-            if (typeof pkt.oilTemp === 'number') latestTelemetry.oilTemp = pkt.oilTemp;
-            if (typeof pkt.atf === 'number') latestTelemetry.atf = pkt.atf;
-            if (typeof pkt.fuel === 'number') latestTelemetry.fuel = pkt.fuel;
-            if (typeof pkt.volts === 'number') latestTelemetry.volts = pkt.volts;
+            if (typeof pkt.rpm === 'number') { latestTelemetry.rpm = pkt.rpm; sensorReceived.rpm = true; }
+            if (typeof pkt.speed === 'number') { latestTelemetry.speed = pkt.speed; sensorReceived.speed = true; }
+            if (typeof pkt.egt === 'number') { latestTelemetry.egt = pkt.egt; sensorReceived.egt = true; }
+            if (typeof pkt.boost === 'number') { latestTelemetry.boost = pkt.boost; sensorReceived.boost = true; }
+            if (typeof pkt.cool === 'number') { latestTelemetry.cool = pkt.cool; sensorReceived.cool = true; }
+            if (typeof pkt.oilPsi === 'number') { latestTelemetry.oilPsi = pkt.oilPsi; sensorReceived.oilPsi = true; }
+            if (typeof pkt.oilTemp === 'number') { latestTelemetry.oilTemp = pkt.oilTemp; sensorReceived.oilTemp = true; }
+            if (typeof pkt.atf === 'number') { latestTelemetry.atf = pkt.atf; sensorReceived.atf = true; }
+            if (typeof pkt.fuel === 'number') { latestTelemetry.fuel = pkt.fuel; sensorReceived.fuel = true; }
+            if (typeof pkt.volts === 'number') { latestTelemetry.volts = pkt.volts; sensorReceived.volts = true; }
             setCarIgnitionState(latestTelemetry.rpm > 100 || latestTelemetry.volts > 12.8, 'ESP32 Live Data');
           } catch (e) {}
         });
       });
     }).catch(function() {
-      document.getElementById('aiMsg').textContent = 'Bluetooth scan cancelled — Sensors remain at 0.';
+      espConnected = false;
+      document.getElementById('bleBadge').textContent = 'SENSORS: DISCONNECTED';
+      document.getElementById('bleBadge').classList.remove('connected');
+      document.getElementById('aiMsg').textContent = 'Sensors are not connected. No live readings are available yet.';
     });
   });
 

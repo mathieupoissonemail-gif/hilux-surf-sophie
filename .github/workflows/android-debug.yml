@@ -1,0 +1,77 @@
+name: Build Sophie Android preview
+
+on:
+  push:
+    branches:
+      - local-first-foundation
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-debug-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out feature branch
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Set up Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install Android SDK packages
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.31.6"
+
+      - name: Prepare isolated web assets
+        run: |
+          mkdir -p www
+          cp index.html manifest.json sw.js www/
+          if [ -d assets ]; then cp -R assets www/; fi
+
+      - name: Install Capacitor
+        run: npm install --no-audit --no-fund
+
+      - name: Generate Android host project
+        run: npx cap add android
+
+      - name: Fetch pinned llama.cpp CPU runtime
+        run: |
+          mkdir -p third_party/llama.cpp
+          git -C third_party/llama.cpp init
+          git -C third_party/llama.cpp remote add origin https://github.com/ggml-org/llama.cpp.git
+          git -C third_party/llama.cpp fetch --depth 1 origin e339c7d31d5c8eeba9d874277289071a4600c6f3
+          git -C third_party/llama.cpp checkout FETCH_HEAD
+
+      - name: Add Sophie native offline AI
+        run: |
+          mkdir -p android/app/src/main/java/com/sophie/hiluxsurf
+          cp native/android/MainActivity.java native/android/SophieSpeechPlugin.java android/app/src/main/java/com/sophie/hiluxsurf/
+          cp native/android/SophieLlama.java native/android/SophieLocalAIPlugin.java android/app/src/main/java/com/sophie/hiluxsurf/
+          mkdir -p android/app/src/main/cpp
+          cp native/android/CMakeLists.txt native/android/sophie_llama.cpp android/app/src/main/cpp/
+          python3 scripts/configure-android-native.py
+
+      - name: Build debug APK
+        working-directory: android
+        run: ./gradlew assembleDebug
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: sophie-android-debug
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
