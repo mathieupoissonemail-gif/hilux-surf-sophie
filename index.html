@@ -1760,7 +1760,14 @@ document.addEventListener('DOMContentLoaded', function() {
 
     var nativeAI = nativeSophieAI();
     if (nativeAI) {
+      var statusCheckFinished = false;
+      var statusCheckTimer = setTimeout(function() {
+        statusCheckFinished = true;
+        finishCoPilotTurn("I'm still checking the offline brain. The phone may be busy loading it; please wait a moment and try again.");
+      }, 30000);
       nativeAI.getStatus().then(function(status) {
+        if (statusCheckFinished) return;
+        clearTimeout(statusCheckTimer);
         if (!status.loaded) {
           if (localReply) {
             finishCoPilotTurn(localReply);
@@ -1792,9 +1799,12 @@ document.addEventListener('DOMContentLoaded', function() {
           generationFinished = true;
           finishCoPilotTurn("I couldn't complete that offline response: " + (error && error.message ? error.message : "the local model stopped unexpectedly") + ".");
         });
-      }).catch(function() {
+      }).catch(function(error) {
+        if (statusCheckFinished) return;
+        clearTimeout(statusCheckTimer);
+        statusCheckFinished = true;
         if (localReply) finishCoPilotTurn(localReply);
-        else finishCoPilotTurn("My offline conversation engine isn't available right now. I can still handle the built-in car functions.");
+        else finishCoPilotTurn("I couldn't check my offline conversation brain: " + (error && error.message ? error.message : "the phone did not respond") + ". I can still handle the built-in car functions.");
       });
       return;
     }
