@@ -742,6 +742,15 @@
     <div class="card-title"><span>Sophie Offline Co-Pilot</span><span id="localModeStatus">LOCAL MODE</span></div>
     <p style="font-size:0.75rem; color:var(--text-secondary); line-height:1.35;">Car readings and built-in commands run on your phone. No Gemini account, API key, internet connection or AI tokens are needed for these functions.</p>
     <div style="font-size:0.76rem;color:var(--text-secondary);padding:8px 0 12px;">Connection: <strong id="localSystemStatus">Phone-based car co-pilot — ready offline</strong></div>
+    <div style="border:1px solid rgba(0,240,255,0.22);border-radius:12px;padding:10px;margin:0 0 10px;background:rgba(0,240,255,0.035);">
+      <div style="font-size:0.76rem;font-weight:800;color:var(--accent-cyan);margin-bottom:5px;">SOPHIE ON-DEVICE CONVERSATION BRAIN</div>
+      <div id="offlineBrainStatus" style="font-size:0.74rem;color:var(--text-secondary);margin-bottom:8px;">Checking Android model status…</div>
+      <div class="input-row">
+        <button type="button" class="btn-chip" id="btnDownloadOfflineBrain" style="background:rgba(0,240,255,0.18);color:var(--accent-cyan);">Download offline brain (~398 MB)</button>
+        <button type="button" class="btn-chip" id="btnLoadOfflineBrain" style="background:rgba(0,230,118,0.18);color:var(--accent-green);" disabled>Load brain</button>
+      </div>
+      <div id="offlineBrainProgress" style="font-size:0.7rem;color:var(--text-secondary);margin-top:7px;">One-time Wi-Fi download. After installation, text conversations run on this phone without internet or AI tokens.</div>
+    </div>
     <div class="input-row">
       <input type="text" id="textPromptInput" placeholder="Type to Sophie (e.g. what is my coolant temp? / find nearest petrol)">
       <button type="button" class="btn-chip" id="btnSendTextPrompt" style="background:var(--accent-cyan); color:#000;">Ask Sophie</button>
@@ -1599,6 +1608,111 @@ document.addEventListener('DOMContentLoaded', function() {
     return null;
   }
 
+  // =========================================================================
+  // ON-DEVICE LANGUAGE MODEL — native Android llama.cpp bridge
+  // =========================================================================
+  var offlineModelTurns = [];
+  try { offlineModelTurns = JSON.parse(safeGet('sophie_offline_model_turns') || '[]'); } catch (e) { offlineModelTurns = []; }
+  if (!Array.isArray(offlineModelTurns)) offlineModelTurns = [];
+
+  function nativeSophieAI() {
+    var cap = window.Capacitor;
+    return cap && cap.Plugins ? cap.Plugins.SophieLocalAI : null;
+  }
+
+  function saveOfflineModelTurns() {
+    offlineModelTurns = offlineModelTurns.slice(-12);
+    safeSet('sophie_offline_model_turns', JSON.stringify(offlineModelTurns));
+  }
+
+  function setOfflineBrainStatus(message) {
+    var el = document.getElementById('offlineBrainStatus');
+    if (el) el.textContent = message;
+  }
+
+  function refreshOfflineBrainStatus() {
+    var plugin = nativeSophieAI();
+    var downloadBtn = document.getElementById('btnDownloadOfflineBrain');
+    var loadBtn = document.getElementById('btnLoadOfflineBrain');
+    if (!plugin) {
+      setOfflineBrainStatus('The full offline conversation brain is available in the installed Android app, not this browser preview.');
+      if (downloadBtn) downloadBtn.disabled = true;
+      if (loadBtn) loadBtn.disabled = true;
+      return;
+    }
+    plugin.getStatus().then(function(status) {
+      if (status.loaded) {
+        setOfflineBrainStatus('READY — Sophie’s language model is loaded on this phone. General conversation works offline.');
+      } else if (status.downloaded) {
+        setOfflineBrainStatus('MODEL DOWNLOADED — tap Load brain to start Sophie’s local conversation engine.');
+      } else {
+        setOfflineBrainStatus('NOT INSTALLED — download the 398 MB model once over Wi-Fi.');
+      }
+      if (downloadBtn) {
+        downloadBtn.disabled = false;
+        downloadBtn.textContent = status.downloaded ? 'Download model again' : 'Download offline brain (~398 MB)';
+      }
+      if (loadBtn) {
+        loadBtn.disabled = !status.downloaded || status.loaded;
+        loadBtn.textContent = status.loaded ? 'Brain loaded' : 'Load brain';
+      }
+    }).catch(function() {
+      setOfflineBrainStatus('Native AI bridge is not ready in this build yet.');
+      if (downloadBtn) downloadBtn.disabled = false;
+      if (loadBtn) loadBtn.disabled = true;
+    });
+  }
+
+  (function wireOfflineBrainControls() {
+    var plugin = nativeSophieAI();
+    var downloadBtn = document.getElementById('btnDownloadOfflineBrain');
+    var loadBtn = document.getElementById('btnLoadOfflineBrain');
+    var progressEl = document.getElementById('offlineBrainProgress');
+
+    if (plugin && plugin.addListener) {
+      plugin.addListener('downloadProgress', function(progress) {
+        if (!progressEl) return;
+        if (progress.totalBytes > 0) {
+          progressEl.textContent = 'Downloading offline brain: ' + progress.percent + '% (' +
+            Math.round(progress.downloadedBytes / 1048576) + ' / ' +
+            Math.round(progress.totalBytes / 1048576) + ' MB)';
+        } else {
+          progressEl.textContent = 'Downloaded ' + Math.round(progress.downloadedBytes / 1048576) + ' MB…';
+        }
+      });
+    }
+
+    if (downloadBtn) downloadBtn.addEventListener('click', function() {
+      var nativeAI = nativeSophieAI();
+      if (!nativeAI) return;
+      downloadBtn.disabled = true;
+      if (progressEl) progressEl.textContent = 'Connecting to the model host…';
+      nativeAI.downloadModel().then(function(result) {
+        if (progressEl) progressEl.textContent = 'Download complete (' + Math.round(result.sizeBytes / 1048576) + ' MB). Now load the brain.';
+        refreshOfflineBrainStatus();
+      }).catch(function(error) {
+        if (progressEl) progressEl.textContent = 'Download failed: ' + (error && error.message ? error.message : 'Please try again on Wi-Fi.');
+        downloadBtn.disabled = false;
+      });
+    });
+
+    if (loadBtn) loadBtn.addEventListener('click', function() {
+      var nativeAI = nativeSophieAI();
+      if (!nativeAI) return;
+      loadBtn.disabled = true;
+      if (progressEl) progressEl.textContent = 'Loading the model into phone memory. This may take a little while…';
+      nativeAI.loadModel().then(function() {
+        if (progressEl) progressEl.textContent = 'Sophie’s offline brain is loaded and ready.';
+        refreshOfflineBrainStatus();
+      }).catch(function(error) {
+        if (progressEl) progressEl.textContent = 'Could not load the model: ' + (error && error.message ? error.message : 'The phone may be short of memory.');
+        refreshOfflineBrainStatus();
+      });
+    });
+
+    refreshOfflineBrainStatus();
+  })();
+
   function askCarCoPilot(userText) {
     var cleanInput = (userText || '').trim();
     if (!cleanInput) return;
@@ -1612,7 +1726,52 @@ document.addEventListener('DOMContentLoaded', function() {
     talkBtn.textContent = 'THINKING...';
     replyEl.textContent = 'Checking local car information…';
 
+    offlineModelTurns.push({ role: 'user', content: cleanInput });
+    saveOfflineModelTurns();
+
     var localReply = sophieLocalIntent(cleanInput);
+    var lowerInput = cleanInput.toLowerCase();
+    var sensorQuestion = /\\b(what(?:'s| is)|how much|check|read|reading|show me|give me|status|level|how fast)\\b.*\\b(speed|rpm|revs|oil pressure|oil temp|oil|coolant|water temp|engine temp|egt|exhaust temp|boost|atf|transmission temp|gearbox temp|fuel level|battery voltage|volts?)\\b/i.test(cleanInput);
+    var vehicleCommand = /\\b(open|switch to|go to|turn on|turn off|start|stop|enable|disable|simulator|simulate|navigate|take me|find nearest|rear camera|reverse camera|4wd|transfer case|locker|ignition|relay|handbrake|full car report|car status)\\b/i.test(cleanInput);
+
+    if ((sensorQuestion || vehicleCommand) && localReply) {
+      finishCoPilotTurn(localReply);
+      return;
+    }
+    if (sensorQuestion || vehicleCommand) {
+      finishCoPilotTurn("I can only report a vehicle reading or action when the relevant sensor or control is actually connected and available. I won't guess at it.");
+      return;
+    }
+
+    var nativeAI = nativeSophieAI();
+    if (nativeAI) {
+      nativeAI.getStatus().then(function(status) {
+        if (!status.loaded) {
+          if (localReply) {
+            finishCoPilotTurn(localReply);
+          } else {
+            finishCoPilotTurn("My on-device conversation brain isn't loaded yet. Open History and download the offline brain over Wi-Fi, then tap Load brain. After that, general conversation works without internet or AI tokens.");
+          }
+          return;
+        }
+
+        var recentTurns = offlineModelTurns.slice(-7).map(function(turn) {
+          return (turn.role === 'assistant' ? 'Sophie: ' : 'Driver: ') + String(turn.content || '').slice(0, 500);
+        }).join('\\n');
+        var systemPrompt = "You are Sophie, a friendly, witty and gently cheeky co-pilot for a 1993 Toyota Hilux Surf. Speak natural New Zealand English. Be warm, curious and conversational, not robotic. Keep replies concise unless asked for detail. You run entirely on the phone with no internet, cloud AI or paid tokens. Never claim to search the web or access live information. Never invent vehicle sensor readings, vehicle status, locations or actions; the app handles live telemetry and controls separately. If you are unsure about a technical or model-specific fact, say so and ask a useful follow-up rather than guessing. Never encourage bypassing safety interlocks or doing dangerous work on a moving vehicle.";
+        replyEl.textContent = "Thinking locally on the phone…";
+        nativeAI.generate({ prompt: recentTurns + "\\nSophie:", systemPrompt: systemPrompt, maxTokens: 180 }).then(function(result) {
+          finishCoPilotTurn(result.text || "I lost my train of thought there. Try asking me again.");
+        }).catch(function(error) {
+          finishCoPilotTurn("I couldn't complete that offline response: " + (error && error.message ? error.message : "the local model stopped unexpectedly") + ".");
+        });
+      }).catch(function() {
+        if (localReply) finishCoPilotTurn(localReply);
+        else finishCoPilotTurn("My offline conversation engine isn't available right now. I can still handle the built-in car functions.");
+      });
+      return;
+    }
+
     if (localReply) {
       finishCoPilotTurn(localReply);
       return;
@@ -1624,8 +1783,8 @@ document.addEventListener('DOMContentLoaded', function() {
     try { localStorage.setItem('sophie_pending_online_questions', JSON.stringify(pending.slice(-50))); } catch (e) {}
 
     finishCoPilotTurn(navigator.onLine
-      ? "I can handle the car's built-in functions locally. That question needs an internet search, which isn't part of my offline car system yet. I've saved it for later."
-      : "I'm not connected to the internet right now. I've saved your question so it can be searched when we're connected again.");
+      ? "I can handle the car's built-in functions locally. The browser preview doesn't include the full on-device conversation brain yet, so I've saved that question for later."
+      : "The browser preview doesn't include the full offline conversation brain yet. Install the Android app and load Sophie's local model to chat without internet.");
   }
 
   function finishCoPilotTurn(replyText) {
@@ -1635,6 +1794,8 @@ document.addEventListener('DOMContentLoaded', function() {
     talkBtn.textContent = 'TALK TO SOPHIE';
     replyEl.textContent = replyText;
     addChatMessage('assistant', replyText);
+    offlineModelTurns.push({ role: 'assistant', content: String(replyText || '') });
+    saveOfflineModelTurns();
 
     var autoListen = document.getElementById('chkAutoListen') && document.getElementById('chkAutoListen').checked;
     speakNatural(replyText, function() {
