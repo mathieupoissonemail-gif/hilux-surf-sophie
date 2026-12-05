@@ -1423,6 +1423,58 @@ document.addEventListener('DOMContentLoaded', function() {
     var lower = text.toLowerCase().replace(/[.?!]+$/, '').trim();
     if (!lower) return "I'm here. What do you need?";
 
+    // Small deterministic conversation brain: friendly replies that never need a server.
+    // Keep this ahead of sensor matching so ordinary chat is not mistaken for a car query.
+    var chatReplies = function(options) { return options[Math.floor(Math.random() * options.length)]; };
+    if (/^(how are you|how're you|how are things|how's it going|hows it going|how are you doing)( today)?$/.test(lower)) {
+      return chatReplies([
+        "I'm doing well, thanks for asking! All my little systems are awake and I'm right here with you. How are you doing?",
+        "Pretty good! No coffee required for this co-pilot. I'm ready when you are. How's your day going?",
+        "I'm feeling switched on and ready for the road. It's nice of you to ask!"
+      ]);
+    }
+    if (/^(how is your day|how's your day|hows your day)( going)?$/.test(lower)) {
+      return chatReplies([
+        "My day's going rather nicely. I've been keeping the dashboard company and waiting for a good adventure.",
+        "Can't complain! A quiet day in the cockpit, although I wouldn't say no to a scenic drive.",
+        "So far, so good. I don't get out much when the Surf is parked, you know!"
+      ]);
+    }
+    if (/^(good morning|morning|good afternoon|afternoon|good evening|evening)( sophie)?$/.test(lower)) {
+      var hour = new Date().getHours();
+      return hour < 12 ? "Good morning! Hope you've had a decent start. Ready when you are."
+        : hour < 18 ? "Good afternoon! Nice to have you back. What are we up to?"
+        : "Good evening! Settling in for the night, or are we going somewhere?";
+    }
+    if (/^(thank you|thanks|cheers|ta)( sophie)?$/.test(lower) || /\bthanks sophie\b/.test(lower)) {
+      return chatReplies(["You're very welcome! That's what I'm here for.", "Anytime. You look after the driving, I'll keep an eye on the details.", "No worries at all. Happy to help!"]);
+    }
+    if (/^(tell me a joke|make me laugh|got a joke|joke please)$/.test(lower) || /\b(tell|say) me a joke\b/.test(lower)) {
+      return chatReplies([
+        "Why did the Hilux Surf bring a map? It didn't want to take the transmission for granted.",
+        "I tried to tell the turbo a joke, but it went straight over its boost.",
+        "What's a 4WD's favourite music? Anything with a good track record."
+      ]);
+    }
+    if (/^(are you ready|ready for a drive|are you ready for a drive|shall we go)$/.test(lower)) {
+      return chatReplies(["Always ready! You bring the keys, I'll bring the co-pilot commentary.", "Born ready. Well, installed ready. Let's see where the road takes us!", "Ready when you are. Just remember, I'm better at directions than parallel parking."]);
+    }
+    if (/^(you're funny|you are funny|good one|that's funny|thats funny)$/.test(lower)) {
+      return chatReplies(["I'll take that as a five-star review. Don't let it go to my head!", "Thank you! I've been polishing my dashboard humour.", "Careful, encouragement like that and I'll start doing a stand-up routine at every roundabout."]);
+    }
+    if (/^(what is your name|what's your name|whats your name|who are you)$/.test(lower)) {
+      return "I'm Sophie, your Hilux Surf co-pilot. I can chat about everyday things, help with the app's controls, and report car readings when the sensors are connected.";
+    }
+    if (/^(what can you do|what do you do|what are you able to do|tell me about yourself)$/.test(lower)) {
+      return "I'm your offline co-pilot. I can chat, tell a joke, help with the app's built-in controls, and read genuine car sensor data when the hardware is connected. For live web searches or general facts I still need an internet connection.";
+    }
+    if (/^(are you real|are you alive|do you have feelings|do you have emotions)$/.test(lower)) {
+      return "I'm software, not a person, so I don't have feelings the way you do. But I can still keep you company and make this drive a bit more fun!";
+    }
+    if (/^(goodbye|bye|see you|talk later|that's all|thats all)$/.test(lower)) {
+      return chatReplies(["See you later! I'll be right here when you need me.", "Take care, and give the old Surf a wave from me.", "Catch you later. Drive safely!"]);
+    }
+
     if (/\b(what('s| is) the time|what time is it|current time)\b/.test(lower)) {
       return 'It is ' + new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '.';
     }
