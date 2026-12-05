@@ -60,11 +60,11 @@ Java_com_sophie_hiluxsurf_SophieLlama_nativeLoadModel(
     }
 
     llama_context_params context_params = llama_context_default_params();
-    context_params.n_ctx = 1536;
-    context_params.n_batch = 512;
-    context_params.n_ubatch = 128;
-    context_params.n_threads = 4;
-    context_params.n_threads_batch = 4;
+    context_params.n_ctx = 1024;
+    context_params.n_batch = 1024;
+    context_params.n_ubatch = 256;
+    context_params.n_threads = 2;
+    context_params.n_threads_batch = 2;
     context_params.offload_kqv = false;
 
     g_context = llama_init_from_model(g_model, context_params);
@@ -118,7 +118,7 @@ Java_com_sophie_hiluxsurf_SophieLlama_nativeGenerate(
             vocab, prompt.c_str(), static_cast<int32_t>(prompt.size()),
             tokens.data(), static_cast<int32_t>(tokens.size()), true, true);
     }
-    if (token_count <= 0 || token_count > 1400) {
+    if (token_count <= 0 || token_count > 900) {
         LOGE("Prompt token count is invalid or too long: %d", token_count);
         return env->NewStringUTF("That message is too long for my phone's offline memory. Could you shorten it?");
     }
