@@ -520,7 +520,7 @@
     <span class="pill-badge" id="netBadge">ONLINE</span>
   </div>
   <div class="ai-bar" id="aiBar">
-    <span id="aiMsg">All sensors at 0 (No ESP32 connected).</span>
+    <span id="aiMsg">Waiting for ESP32 sensor data — readings unavailable.</span>
     <div style="display:flex; gap:5px;">
       <button type="button" class="btn-chip" id="btnReplayGreet" title="Next Greeting">Greet</button>
       <button type="button" class="btn-chip" id="btnSimToggle">Sim: OFF</button>
@@ -1612,6 +1612,7 @@ document.addEventListener('DOMContentLoaded', function() {
   // ON-DEVICE LANGUAGE MODEL — native Android llama.cpp bridge
   // =========================================================================
   var offlineModelTurns = [];
+  var autoLoadInProgress = false;
   try { offlineModelTurns = JSON.parse(safeGet('sophie_offline_model_turns') || '[]'); } catch (e) { offlineModelTurns = []; }
   if (!Array.isArray(offlineModelTurns)) offlineModelTurns = [];
 
@@ -1625,6 +1626,7 @@ document.addEventListener('DOMContentLoaded', function() {
     safeSet('sophie_offline_model_turns', JSON.stringify(offlineModelTurns));
   }
 
+  var progressEl = document.getElementById('offlineBrainProgress');
   function setOfflineBrainStatus(message) {
     var el = document.getElementById('offlineBrainStatus');
     if (el) el.textContent = message;
@@ -1644,8 +1646,21 @@ document.addEventListener('DOMContentLoaded', function() {
       if (status.loaded) {
         setOfflineBrainStatus('READY — Sophie’s language model is loaded on this phone. General conversation works offline.');
       } else if (status.downloaded) {
-        setOfflineBrainStatus('MODEL DOWNLOADED — tap Load brain to start Sophie’s local conversation engine.');
+        setOfflineBrainStatus('MODEL SAVED ON THIS PHONE — starting Sophie’s brain automatically…');
+        if (!autoLoadInProgress) {
+          autoLoadInProgress = true;
+          plugin.loadModel().then(function() {
+            setOfflineBrainStatus('READY — Sophie’s saved brain is loaded. No re-download needed.');
+            if (progressEl) progressEl.textContent = 'Offline brain loaded from this phone’s storage.';
+            refreshOfflineBrainStatus();
+          }).catch(function(error) {
+            autoLoadInProgress = false;
+            setOfflineBrainStatus('The model is saved, but could not load into memory: ' + (error && error.message ? error.message : 'phone memory may be limited') + '. You can try Load brain manually.');
+            if (loadBtn) loadBtn.disabled = false;
+          });
+        }
       } else {
+        autoLoadInProgress = false;
         setOfflineBrainStatus('NOT INSTALLED — download the 398 MB model once over Wi-Fi.');
       }
       if (downloadBtn) {
@@ -1816,8 +1831,32 @@ document.addEventListener('DOMContentLoaded', function() {
   function startVoiceRecognition() {
     wakeHandoffUntil = Date.now() + 4000;
     stopWakeRec();
+    var speechPlugin = window.Capacitor && window.Capacitor.Plugins ? window.Capacitor.Plugins.SophieSpeech : null;
+    if (speechPlugin && speechPlugin.startListening) {
+      isListening = true;
+      var nativeButton = document.getElementById('btnTalkSurf');
+      nativeButton.classList.add('listening');
+      nativeButton.textContent = 'LISTENING...';
+      document.getElementById('copilotReplyText').textContent = 'Opening Android speech recognition…';
+      speechPlugin.startListening().then(function(result) {
+        isListening = false;
+        resetTalkButton();
+        if (result && result.transcript) {
+          allowFollowUpListen = true;
+          askCarCoPilot(result.transcript);
+        } else {
+          document.getElementById('copilotReplyText').textContent = 'I didn’t catch that. Tap Talk to Sophie and try again.';
+        }
+      }).catch(function(error) {
+        isListening = false;
+        allowFollowUpListen = false;
+        resetTalkButton();
+        document.getElementById('copilotReplyText').textContent = 'Android voice recognition could not start: ' + (error && error.message ? error.message : 'Check that a speech service is installed and microphone access is allowed.');
+      });
+      return;
+    }
     if (!SpeechRec) {
-      document.getElementById('copilotReplyText').textContent = 'Voice mic not supported in this browser — type below in History.';
+      document.getElementById('copilotReplyText').textContent = 'Voice recognition is not available in this browser preview. Use the installed Android app or type in History.';
       return;
     }
     try {
@@ -1890,7 +1929,7 @@ document.addEventListener('DOMContentLoaded', function() {
     switch (code) {
       case 'not-allowed':
       case 'service-not-allowed':
-        return 'Microphone is blocked. If this app is open inside the Claude chat window, the mic is disabled there - open the app as its own page in Chrome (or host it online). Otherwise allow the microphone for this site in Chrome site settings. You can still type to Sophie in the History tab.';
+        return 'Microphone access was denied. Open Android Settings, find Sophie, then allow Microphone access. You can still type to Sophie in History.';
       case 'no-speech': return "I didn't hear anything - tap Talk to Sophie and try again.";
       case 'audio-capture': return 'No microphone found on this device.';
       case 'network': return 'Speech recognition needs an internet connection. Check your signal and try again.';
@@ -2520,27 +2559,28 @@ document.addEventListener('DOMContentLoaded', function() {
       latestTelemetry.volts = 0.0;
     }
 
-    document.getElementById('valSpeedHero').textContent = latestTelemetry.speed;
-    setHeroSpeedArc(latestTelemetry.speed, 160);
-    document.getElementById('valRpmHero').textContent = latestTelemetry.rpm;
-    setMiniBar('barRpmHero', latestTelemetry.rpm, 4500);
-    document.getElementById('valOilTemp').textContent = latestTelemetry.oilTemp + ' °C';
-    setMiniBar('barOilTemp', latestTelemetry.oilTemp, 140);
-    document.getElementById('valFuel').textContent = latestTelemetry.fuel + ' %';
-    setMiniBar('barFuel', latestTelemetry.fuel, 100);
-    document.getElementById('valCoolant').textContent = latestTelemetry.cool + ' °C';
-    setMiniBar('barCoolant', latestTelemetry.cool, 120);
-    document.getElementById('valOilPsi').textContent = latestTelemetry.oilPsi + ' PSI';
-    setMiniBar('barOilPsi', latestTelemetry.oilPsi, 80);
-    document.getElementById('valEgt').textContent = latestTelemetry.egt + ' °C';
-    setMiniBar('barEgt', latestTelemetry.egt, 700);
-    document.getElementById('valVolts').textContent = Number(latestTelemetry.volts).toFixed(1) + ' V';
-    setMiniBar('barVolts', latestTelemetry.volts, 16);
+    var hasReading = function(key) { return simMode || !!sensorReceived[key]; };
+    document.getElementById('valSpeedHero').textContent = hasReading('speed') ? latestTelemetry.speed : '--';
+    setHeroSpeedArc(hasReading('speed') ? latestTelemetry.speed : 0, 160);
+    document.getElementById('valRpmHero').textContent = hasReading('rpm') ? latestTelemetry.rpm : '--';
+    setMiniBar('barRpmHero', hasReading('rpm') ? latestTelemetry.rpm : 0, 4500);
+    document.getElementById('valOilTemp').textContent = hasReading('oilTemp') ? latestTelemetry.oilTemp + ' °C' : '--';
+    setMiniBar('barOilTemp', hasReading('oilTemp') ? latestTelemetry.oilTemp : 0, 140);
+    document.getElementById('valFuel').textContent = hasReading('fuel') ? latestTelemetry.fuel + ' %' : '--';
+    setMiniBar('barFuel', hasReading('fuel') ? latestTelemetry.fuel : 0, 100);
+    document.getElementById('valCoolant').textContent = hasReading('cool') ? latestTelemetry.cool + ' °C' : '--';
+    setMiniBar('barCoolant', hasReading('cool') ? latestTelemetry.cool : 0, 120);
+    document.getElementById('valOilPsi').textContent = hasReading('oilPsi') ? latestTelemetry.oilPsi + ' PSI' : '--';
+    setMiniBar('barOilPsi', hasReading('oilPsi') ? latestTelemetry.oilPsi : 0, 80);
+    document.getElementById('valEgt').textContent = hasReading('egt') ? latestTelemetry.egt + ' °C' : '--';
+    setMiniBar('barEgt', hasReading('egt') ? latestTelemetry.egt : 0, 700);
+    document.getElementById('valVolts').textContent = hasReading('volts') ? Number(latestTelemetry.volts).toFixed(1) + ' V' : '--';
+    setMiniBar('barVolts', hasReading('volts') ? latestTelemetry.volts : 0, 16);
 
-    document.getElementById('valBoost').textContent = Number(latestTelemetry.boost).toFixed(1) + ' PSI';
-    document.getElementById('valAtf').textContent = latestTelemetry.atf + ' °C';
-    document.getElementById('valRpmSub').textContent = latestTelemetry.rpm + ' RPM';
-    document.getElementById('valEgtSub').textContent = latestTelemetry.egt + ' °C';
+    document.getElementById('valBoost').textContent = hasReading('boost') ? Number(latestTelemetry.boost).toFixed(1) + ' PSI' : '--';
+    document.getElementById('valAtf').textContent = hasReading('atf') ? latestTelemetry.atf + ' °C' : '--';
+    document.getElementById('valRpmSub').textContent = hasReading('rpm') ? latestTelemetry.rpm + ' RPM' : '--';
+    document.getElementById('valEgtSub').textContent = hasReading('egt') ? latestTelemetry.egt + ' °C' : '--';
 
     tripDist += (latestTelemetry.speed / 3600) * 0.25;
     document.getElementById('tripKm').textContent = tripDist.toFixed(2);
