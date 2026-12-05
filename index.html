@@ -1668,7 +1668,7 @@ document.addEventListener('DOMContentLoaded', function() {
         downloadBtn.textContent = status.downloaded ? 'Download model again' : 'Download offline brain (~398 MB)';
       }
       if (loadBtn) {
-        loadBtn.disabled = !status.downloaded || status.loaded;
+        loadBtn.disabled = !status.downloaded || status.loaded || autoLoadInProgress;
         loadBtn.textContent = status.loaded ? 'Brain loaded' : 'Load brain';
       }
     }).catch(function() {
@@ -1775,9 +1775,20 @@ document.addEventListener('DOMContentLoaded', function() {
         }).join('\n');
         var systemPrompt = "You are Sophie, a friendly, witty and gently cheeky co-pilot for a 1993 Toyota Hilux Surf. Speak natural New Zealand English. Be warm, curious and conversational, not robotic. Keep replies concise unless asked for detail. You run entirely on the phone with no internet, cloud AI or paid tokens. Never claim to search the web or access live information. Never invent vehicle sensor readings, vehicle status, locations or actions; the app handles live telemetry and controls separately. If you are unsure about a technical or model-specific fact, say so and ask a useful follow-up rather than guessing. Never encourage bypassing safety interlocks or doing dangerous work on a moving vehicle.";
         replyEl.textContent = "Thinking locally on the phone…";
-        nativeAI.generate({ prompt: recentTurns + "\nSophie:", systemPrompt: systemPrompt, maxTokens: 180 }).then(function(result) {
+        var generationFinished = false;
+        var generationTimer = setTimeout(function() {
+          generationFinished = true;
+          finishCoPilotTurn("I’m taking longer than expected to think on this phone. Please try a shorter question; if this keeps happening, we’ll tune the offline model for the Galaxy’s memory and processor.");
+        }, 120000);
+        nativeAI.generate({ prompt: recentTurns + "\nSophie:", systemPrompt: systemPrompt, maxTokens: 120 }).then(function(result) {
+          if (generationFinished) return;
+          clearTimeout(generationTimer);
+          generationFinished = true;
           finishCoPilotTurn(result.text || "I lost my train of thought there. Try asking me again.");
         }).catch(function(error) {
+          if (generationFinished) return;
+          clearTimeout(generationTimer);
+          generationFinished = true;
           finishCoPilotTurn("I couldn't complete that offline response: " + (error && error.message ? error.message : "the local model stopped unexpectedly") + ".");
         });
       }).catch(function() {
