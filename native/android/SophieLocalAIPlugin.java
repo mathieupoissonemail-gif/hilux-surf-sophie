@@ -32,13 +32,21 @@ public class SophieLocalAIPlugin extends Plugin {
 
     @PluginMethod
     public void getStatus(PluginCall call) {
-        File file = modelFile();
-        JSObject result = new JSObject();
-        result.put("downloaded", file.isFile() && file.length() >= MIN_MODEL_BYTES);
-        result.put("loaded", SophieLlama.isLoaded());
-        result.put("sizeBytes", file.isFile() ? file.length() : 0);
-        result.put("modelName", MODEL_FILE);
-        call.resolve(result);
+        // JNI status checks share a native mutex with model loading and inference.
+        // Run this off the Android UI thread so a busy model cannot freeze the app.
+        worker.execute(() -> {
+            try {
+                File file = modelFile();
+                JSObject result = new JSObject();
+                result.put("downloaded", file.isFile() && file.length() >= MIN_MODEL_BYTES);
+                result.put("loaded", SophieLlama.isLoaded());
+                result.put("sizeBytes", file.isFile() ? file.length() : 0);
+                result.put("modelName", MODEL_FILE);
+                call.resolve(result);
+            } catch (Throwable error) {
+                call.reject("Could not check the offline model status: " + error.getMessage());
+            }
+        });
     }
 
     @PluginMethod
