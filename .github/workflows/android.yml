@@ -17,7 +17,16 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - run: gradle :app:assembleDebug --no-daemon
+      - name: Build with permanent signing key
+        env:
+          SOPHIE_KEYSTORE_BASE64: ${{ secrets.SOPHIE_KEYSTORE_BASE64 }}
+          SOPHIE_KEYSTORE_PASSWORD: ${{ secrets.SOPHIE_KEYSTORE_PASSWORD }}
+        run: |
+          test -n "$SOPHIE_KEYSTORE_BASE64" && test -n "$SOPHIE_KEYSTORE_PASSWORD" || exit 1
+          umask 077
+          printf '%s' "$SOPHIE_KEYSTORE_BASE64" | base64 --decode > sophie-signing.jks
+          trap 'rm -f sophie-signing.jks' EXIT
+          gradle :app:assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:
           name: sophie-development-apk
