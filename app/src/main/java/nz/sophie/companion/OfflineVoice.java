@@ -10,7 +10,7 @@ import java.util.ArrayList;
 import java.util.Locale;
 
 public final class OfflineVoice implements AutoCloseable {
- public interface Listener { void heard(String text); void error(String message); }
+ public interface Listener { void heard(String text); void error(String message); default void listening() {} default void partial(String text) {} }
  private final Context context;
  private org.vosk.Model model;
  private org.vosk.android.SpeechService service;
@@ -42,15 +42,16 @@ public final class OfflineVoice implements AutoCloseable {
     ui.post(()->{if(closed)return; try {
      org.vosk.Recognizer rec=new org.vosk.Recognizer(model,16000.0f);
      service=new org.vosk.android.SpeechService(rec,16000.0f);
-     service.startListening(new org.vosk.android.RecognitionListener(){
+     boolean started=service.startListening(new org.vosk.android.RecognitionListener(){
       boolean done;
       private void finish(String text,String error){if(done||closed)return;done=true;ui.post(()->{if(closed)return;stop();if(error!=null)listener.error(error);else listener.heard(text);});}
-      public void onPartialResult(String s){}
+      public void onPartialResult(String s){try{String t=new org.json.JSONObject(s).optString("partial");ui.post(()->{if(!done&&!closed)listener.partial(t);});}catch(org.json.JSONException ignored){}}
       public void onResult(String s){try{String t=new org.json.JSONObject(s).optString("text").trim();if(!t.isEmpty())finish(t,null);}catch(Exception e){finish(null,e.getMessage());}}
       public void onFinalResult(String s){if(!done){onResult(s);if(!done)finish(null,"No speech recognized");}}
       public void onError(Exception e){finish(null,"Voice error: "+e.getMessage());}
       public void onTimeout(){finish(null,"No speech recognized");}
      },20000);
+     if(started)listener.listening();else{stop();listener.error("Microphone could not start");}
     }catch(Exception e){stop();listener.error("Voice error: "+e.getMessage());}});
    }catch(Exception | LinkageError e){ui.post(()->{if(!closed)listener.error("Voice setup failed: "+e.getMessage());});}
   });
