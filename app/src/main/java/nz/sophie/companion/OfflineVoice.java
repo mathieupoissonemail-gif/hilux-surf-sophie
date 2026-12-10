@@ -32,6 +32,10 @@ public final class OfflineVoice implements AutoCloseable {
  }
  public void listen(Listener listener) {
   if(closed)return;
+  attempt(listener,0);
+ }
+ private void attempt(Listener listener,int retry) {
+  if(closed)return;
   if(Build.VERSION.SDK_INT<31 || !SpeechRecognizer.isOnDeviceRecognitionAvailable(context)){
    listener.error("On-device speech recognition is unavailable. An offline speech engine is required.");return;
   }
@@ -44,7 +48,14 @@ public final class OfflineVoice implements AutoCloseable {
    public void onRmsChanged(float f){}
    public void onBufferReceived(byte[] b){}
    public void onEndOfSpeech(){}
-   public void onError(int e){listener.error("Offline speech recognition error: "+e);}
+   public void onError(int e){
+    if(closed)return;
+    if((e==11 || e==12 || e==13) && retry<2){
+     new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(()->attempt(listener,retry+1),400);
+     return;
+    }
+    listener.error(e==13 || e==12 ? "Offline English speech model unavailable. Install an English speech pack." : "Offline speech recognition error: "+e);
+   }
    public void onResults(Bundle b){
     ArrayList<String> a=b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
     if(a==null||a.isEmpty())listener.error("No speech recognized");else listener.heard(a.get(0));
@@ -54,7 +65,7 @@ public final class OfflineVoice implements AutoCloseable {
   });
   Intent i=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
   i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-  i.putExtra(RecognizerIntent.EXTRA_LANGUAGE,Locale.ENGLISH.toLanguageTag());
+  i.putExtra(RecognizerIntent.EXTRA_LANGUAGE,new String[]{"en-NZ","en-GB","en-US"}[retry]);
   i.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,true);
   recognizer.startListening(i);
  }
