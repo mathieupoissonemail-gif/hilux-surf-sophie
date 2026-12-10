@@ -30,10 +30,12 @@ public final class OfflineVoice implements AutoCloseable {
    ready=best!=null && tts.setVoice(best)==TextToSpeech.SUCCESS;
   });
  }
+ public void setSpeechListener(UtteranceProgressListener listener) { if(tts!=null)tts.setOnUtteranceProgressListener(listener); }
  public boolean speak(String text) {
   return ready && !closed && tts.speak(text,TextToSpeech.QUEUE_FLUSH,null,"sophie")==TextToSpeech.SUCCESS;
  }
- public void listen(Listener listener) {
+ public void listen(Listener listener) { listen(listener,20000); }
+ public void listen(Listener listener,int timeoutMs) {
   if(closed)return;
   if(tts!=null)tts.stop();
   loader.execute(()->{
@@ -50,7 +52,7 @@ public final class OfflineVoice implements AutoCloseable {
       public void onFinalResult(String s){if(!done){onResult(s);if(!done)finish(null,"No speech recognized");}}
       public void onError(Exception e){finish(null,"Voice error: "+e.getMessage());}
       public void onTimeout(){finish(null,"No speech recognized");}
-     },20000);
+     },timeoutMs);
      if(started)listener.listening();else{stop();listener.error("Microphone could not start");}
     }catch(Exception e){stop();listener.error("Voice error: "+e.getMessage());}});
    }catch(Exception | LinkageError e){ui.post(()->{if(!closed)listener.error("Voice setup failed: "+e.getMessage());});}
