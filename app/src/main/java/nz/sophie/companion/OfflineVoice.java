@@ -12,6 +12,11 @@ import java.util.Locale;
 public final class OfflineVoice implements AutoCloseable {
  public interface Listener { void heard(String text); void error(String message); default void listening() {} default void partial(String text) {} }
  private final Context context;
+ private volatile java.util.function.Consumer<byte[]> waveform;
+ public void setWaveform(java.util.function.Consumer<byte[]> listener){waveform=listener;}
+ private void emitWave(byte[] data){java.util.function.Consumer<byte[]> sink=waveform;if(sink!=null&&!closed)sink.accept(data);}
+ private void emitPcm(float[] samples,int offset,int count){byte[] b=new byte[128];for(int i=0;i<b.length;i++){int j=Math.min(samples.length-1,offset+i*Math.max(1,count)/b.length);b[i]=(byte)(128+Math.round(127*Math.max(-1f,Math.min(1f,samples[j]))));}emitWave(b);}
+ private void emitSilence(){byte[] b=new byte[128];java.util.Arrays.fill(b,(byte)128);emitWave(b);}
  private org.vosk.Model model;
  private org.vosk.android.SpeechService service;
  private final java.util.concurrent.ExecutorService loader=java.util.concurrent.Executors.newSingleThreadExecutor();
@@ -43,12 +48,12 @@ public final class OfflineVoice implements AutoCloseable {
     if(!end){
      if(albaFailed)throw new java.io.IOException("Alba unavailable");
      if(alba==null)alba=AlbaEngine.open(context);
-     alba.play(text);
+     alba.play(text,this::emitPcm);
     }
    }catch(Exception | LinkageError e){albaFailed=true;android.util.Log.e("Sophie","Alba playback failed",e);}
    if(!end&&albaFailed&&!closed){if(!backup(text))backupFailed=true;}
 
-   if(end||"sophie".equals(id)){
+   if(end||"sophie".equals(id)){emitSilence();
     boolean failed=backupFailed;albaFailed=false;backupFailed=false;
     ui.post(()->{if(!closed&&speechListener!=null){if(failed)speechListener.onError(id);else speechListener.onDone(id);}});
    }
@@ -69,6 +74,7 @@ public final class OfflineVoice implements AutoCloseable {
   });
  }
  public void setSpeechListener(UtteranceProgressListener listener) { speechListener=listener;if(tts!=null)tts.setOnUtteranceProgressListener(new UtteranceProgressListener(){
+  public void onAudioAvailable(String id,byte[] audio){ /* PCM callback is synthesis-time, not playback-time; use session capture separately. */ }
   public void onStart(String id){if(!id.startsWith("backup-")&&speechListener!=null)speechListener.onStart(id);}
   public void onDone(String id){if(id.startsWith("backup-")){java.util.concurrent.CompletableFuture<Boolean> f=backupWait.get(id);if(f!=null)f.complete(true);}else if(speechListener!=null)speechListener.onDone(id);}
   public void onError(String id){if(id.startsWith("backup-")){java.util.concurrent.CompletableFuture<Boolean> f=backupWait.get(id);if(f!=null)f.complete(false);}else if(speechListener!=null)speechListener.onError(id);}
