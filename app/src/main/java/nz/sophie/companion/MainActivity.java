@@ -21,7 +21,34 @@ public class MainActivity extends Activity {
  if(name==null||!name.equals(new File(name).getName())||!(name.endsWith(".onnx")||name.endsWith(".onnx.json")))throw new IOException("Select Piper .onnx and .onnx.json files");
  File tmp=File.createTempFile("voice-", ".tmp",dir);try{try(InputStream in=getContentResolver().openInputStream(uri);OutputStream out=new FileOutputStream(tmp)){if(in==null)throw new IOException("Cannot open voice");byte[] buf=new byte[65536];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);}if(!tmp.renameTo(new File(dir,name)))throw new IOException("Cannot save voice");}finally{tmp.delete();}
  }
- runOnUiThread(()->finishTurn("Piper files saved. Playback engine not installed yet."));
+ File[] configs=dir.listFiles((folder,name)->name.endsWith(".onnx.json"));
+ int mapped=0;
+ if(configs!=null)for(File config:configs){
+  String base=config.getName().substring(0,config.getName().length()-5);
+  if(!new File(dir,base).isFile())continue;
+  org.json.JSONObject json=new org.json.JSONObject(new String(java.nio.file.Files.readAllBytes(config.toPath()),java.nio.charset.StandardCharsets.UTF_8));
+  org.json.JSONObject map=json.getJSONObject("phoneme_id_map");
+  java.util.TreeMap<Integer,String> tokens=new java.util.TreeMap<>();
+  java.util.Iterator<String> keys=map.keys();
+  while(keys.hasNext()){
+   String token=keys.next();org.json.JSONArray ids=map.getJSONArray(token);
+   if(ids.length()!=1)throw new IOException("Unsupported Piper token mapping: "+token);
+   int id=ids.getInt(0);
+   if(id<0||token.isEmpty()||token.contains("\n")||token.contains("\r")||tokens.put(id,token)!=null)throw new IOException("Invalid Piper token mapping");
+  }
+  if(tokens.isEmpty()||!map.has("_")||!map.has("^")||!map.has("$"))throw new IOException("Incomplete Piper token mapping");
+  File output=new File(dir,base+".tokens.txt");
+  File temp=File.createTempFile("tokens-", ".tmp",dir);
+  try{
+   try(java.io.BufferedWriter writer=java.nio.file.Files.newBufferedWriter(temp.toPath(),java.nio.charset.StandardCharsets.UTF_8)){
+    for(java.util.Map.Entry<Integer,String> entry:tokens.entrySet()){writer.write(entry.getValue()+" "+entry.getKey());writer.newLine();}
+   }
+   java.nio.file.Files.move(temp.toPath(),output.toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+  }finally{temp.delete();}
+  mapped++;
+ }
+ final int count=mapped;
+ runOnUiThread(()->finishTurn(count>0?"Piper token mapping generated. Playback engine pending.":"Piper files saved. Import matching ONNX and JSON files."));
  }catch(Exception e){runOnUiThread(()->finishTurn("Voice import failed: "+e.getMessage()));}});
  }
  private void downloadBrain(){
