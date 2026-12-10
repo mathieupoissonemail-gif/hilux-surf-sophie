@@ -49,6 +49,28 @@ public final class AlbaEngine implements AutoCloseable {
    }
   }
  }
+ public synchronized void play(String text) throws IOException {
+  if(text==null||text.trim().isEmpty())return;
+  float[] samples=tts.generate(text,0,1.0f).getSamples();
+  if(samples==null||samples.length==0)throw new IOException("Alba produced no audio");
+  int rate=tts.sampleRate();
+  android.media.AudioTrack track=new android.media.AudioTrack.Builder()
+   .setAudioAttributes(new android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
+   .setAudioFormat(new android.media.AudioFormat.Builder().setSampleRate(rate).setChannelMask(android.media.AudioFormat.CHANNEL_OUT_MONO).setEncoding(android.media.AudioFormat.ENCODING_PCM_FLOAT).build())
+   .setTransferMode(android.media.AudioTrack.MODE_STATIC).setBufferSizeInBytes(Math.multiplyExact(samples.length,4)).build();
+  try {
+   if(track.getState()!=android.media.AudioTrack.STATE_INITIALIZED)throw new IOException("Audio initialization failed");
+   int written=track.write(samples,0,samples.length,android.media.AudioTrack.WRITE_BLOCKING);
+   if(written!=samples.length)throw new IOException("Incomplete Alba audio");
+   track.play();
+   long deadline=android.os.SystemClock.elapsedRealtime()+10000L+1000L*samples.length/rate;
+   while(track.getPlaybackHeadPosition()<samples.length){
+    if(Thread.currentThread().isInterrupted())throw new IOException("Playback interrupted");
+    if(android.os.SystemClock.elapsedRealtime()>deadline)throw new IOException("Playback timed out");
+    android.os.SystemClock.sleep(20);
+   }
+  }finally{track.release();}
+ }
  public int sampleRate(){return tts.sampleRate();}
- @Override public void close(){tts.release();}
+ @Override public synchronized void close(){tts.release();}
 }
