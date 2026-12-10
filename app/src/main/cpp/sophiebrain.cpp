@@ -3,7 +3,7 @@
 #include <string>
 #include <vector>
 #include <mutex>
-struct Brain { llama_model *model; int context; int threads; };
+struct Brain { llama_model *model; int context; int threads; llama_context *cached; };
 static std::once_flag init;
 static void fail(JNIEnv* e,const char* msg){e->ThrowNew(e->FindClass("java/lang/IllegalStateException"),msg);}
 extern "C" JNIEXPORT jlong JNICALL Java_nz_sophie_companion_LocalBrain_open(JNIEnv* e,jclass,jstring path,jint ctx,jint threads){
@@ -14,10 +14,10 @@ extern "C" JNIEXPORT jlong JNICALL Java_nz_sophie_companion_LocalBrain_open(JNIE
  auto* model=llama_model_load_from_file(p,params);
  e->ReleaseStringUTFChars(path,p);
  if(!model)return 0;
- return reinterpret_cast<jlong>(new Brain{model,ctx,threads});
+ return reinterpret_cast<jlong>(new Brain{model,ctx,threads,nullptr});
 }
 extern "C" JNIEXPORT void JNICALL Java_nz_sophie_companion_LocalBrain_release(JNIEnv*,jclass,jlong h){
- auto* b=reinterpret_cast<Brain*>(h);if(b){llama_model_free(b->model);delete b;}
+ auto* b=reinterpret_cast<Brain*>(h);if(b){if(b->cached)llama_free(b->cached);llama_model_free(b->model);delete b;}
 }
 extern "C" JNIEXPORT jstring JNICALL Java_nz_sophie_companion_LocalBrain_complete(JNIEnv* e,jclass,jlong h,jstring prompt,jint maxTokens){
  auto* b=reinterpret_cast<Brain*>(h);
@@ -31,8 +31,10 @@ extern "C" JNIEXPORT jstring JNICALL Java_nz_sophie_companion_LocalBrain_complet
  n=llama_tokenize(vocab,input.data(),input.size(),tokens.data(),tokens.size(),true,true);
  if(n<=0){fail(e,"Tokenization failed");return nullptr;}
  auto cp=llama_context_default_params();cp.n_ctx=b->context;cp.n_batch=b->context;cp.n_threads=b->threads;cp.n_threads_batch=b->threads;
- auto* ctx=llama_init_from_model(b->model,cp);
+ if(!b->cached)b->cached=llama_init_from_model(b->model,cp);
+ auto* ctx=b->cached;
  if(!ctx){fail(e,"Cannot allocate AI context");return nullptr;}
+ llama_kv_self_clear(ctx);
  auto* sampler=llama_sampler_chain_init(llama_sampler_chain_default_params());
  llama_sampler_chain_add(sampler,llama_sampler_init_top_k(40));
  llama_sampler_chain_add(sampler,llama_sampler_init_top_p(0.9f,1));
@@ -49,7 +51,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_nz_sophie_companion_LocalBrain_complet
   else if(len<0){std::vector<char> large(-len);len=llama_token_to_piece(vocab,token,large.data(),large.size(),0,false);if(len>0)out.append(large.data(),len);}
   tokens[0]=token;batch=llama_batch_get_one(tokens.data(),1);
  }
- llama_sampler_free(sampler);llama_free(ctx);
+ llama_sampler_free(sampler);
  if(error){fail(e,"Local inference failed");return nullptr;}
  // Decode standard UTF-8 using Java rather than JNI modified UTF-8.
  jbyteArray bytes=e->NewByteArray(out.size());if(!bytes)return nullptr;
