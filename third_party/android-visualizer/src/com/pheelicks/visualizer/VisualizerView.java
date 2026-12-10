@@ -138,7 +138,7 @@ public class VisualizerView extends View {
    */
   public void release()
   {
-    mVisualizer.release();
+    if(mVisualizer!=null){mVisualizer.release();mVisualizer=null;}
   }
 
   /**
@@ -149,7 +149,7 @@ public class VisualizerView extends View {
    */
   public void updateVisualizer(byte[] bytes) {
     mBytes = bytes;
-    invalidate();
+    postInvalidateOnAnimation();
   }
 
   /**
@@ -185,9 +185,11 @@ public class VisualizerView extends View {
     // Create canvas once we're ready to draw
     mRect.set(0, 0, getWidth(), getHeight());
 
+    if(getWidth()<=0||getHeight()<=0)return;
+    if(mCanvasBitmap!=null&&(mCanvasBitmap.getWidth()!=getWidth()||mCanvasBitmap.getHeight()!=getHeight())){mCanvasBitmap.recycle();mCanvasBitmap=null;mCanvas=null;}
     if(mCanvasBitmap == null)
     {
-      mCanvasBitmap = Bitmap.createBitmap(canvas.getWidth(), canvas.getHeight(), Config.ARGB_8888);
+      mCanvasBitmap = Bitmap.createBitmap(getWidth(), getHeight(), Config.ARGB_8888);
     }
     if(mCanvas == null)
     {
