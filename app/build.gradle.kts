@@ -57,3 +57,32 @@ dependencies {
  implementation(files(sherpaAar).builtBy(fetchSherpaOnnx))
  implementation("org.jetbrains.kotlin:kotlin-stdlib:1.9.24")
 }
+
+val piperArchive = layout.buildDirectory.file("dependencies/espeak-ng-data.tar.bz2")
+val piperAssets = layout.buildDirectory.dir("generated/piperAssets")
+val fetchPiperData = tasks.register("fetchPiperData") {
+ outputs.file(piperArchive)
+ doLast {
+  val dest = piperArchive.get().asFile
+  dest.parentFile.mkdirs()
+  val tmp = File(dest.parentFile, dest.name + ".tmp")
+  try {
+   val conn = URI("https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/espeak-ng-data.tar.bz2").toURL().openConnection()
+   conn.connectTimeout = 30000
+   conn.readTimeout = 120000
+   conn.getInputStream().use { input -> tmp.outputStream().use { input.copyTo(it) } }
+   check(tmp.renameTo(dest))
+  } finally { tmp.delete() }
+ }
+}
+val preparePiperData = tasks.register<Sync>("preparePiperData") {
+ dependsOn(fetchPiperData)
+ from({ tarTree(resources.bzip2(piperArchive.get().asFile)) })
+ into(piperAssets)
+ doLast {
+  check(piperAssets.get().file("espeak-ng-data/phondata").asFile.isFile)
+  check(piperAssets.get().file("espeak-ng-data/en_dict").asFile.isFile)
+ }
+}
+android.sourceSets.getByName("main").assets.srcDir(piperAssets)
+tasks.named("preBuild").configure { dependsOn(preparePiperData) }
