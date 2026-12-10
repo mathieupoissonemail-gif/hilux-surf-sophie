@@ -3,7 +3,7 @@
 #include <string>
 #include <vector>
 #include <mutex>
-struct Brain { llama_model *model; int context; int threads; llama_context *cached; };
+struct Brain { llama_model *model; int context; int threads; llama_context *cached; std::vector<llama_token> prefix; };
 static std::once_flag init;
 static void fail(JNIEnv* e,const char* msg){e->ThrowNew(e->FindClass("java/lang/IllegalStateException"),msg);}
 extern "C" JNIEXPORT jlong JNICALL Java_nz_sophie_companion_LocalBrain_open(JNIEnv* e,jclass,jstring path,jint ctx,jint threads){
@@ -34,13 +34,17 @@ extern "C" JNIEXPORT jstring JNICALL Java_nz_sophie_companion_LocalBrain_complet
  if(!b->cached)b->cached=llama_init_from_model(b->model,cp);
  auto* ctx=b->cached;
  if(!ctx){fail(e,"Cannot allocate AI context");return nullptr;}
- llama_kv_self_clear(ctx);
+ // Retain the common prompt prefix, but always decode at least one token for logits.
+ size_t common=0;
+ while(common<b->prefix.size() && common+1<tokens.size() && b->prefix[common]==tokens[common]) ++common;
+ if(common==0 || !llama_kv_self_seq_rm(ctx,0,common,-1)){llama_kv_self_clear(ctx);common=0;}
+ b->prefix.assign(tokens.begin(),tokens.end());
  auto* sampler=llama_sampler_chain_init(llama_sampler_chain_default_params());
  llama_sampler_chain_add(sampler,llama_sampler_init_top_k(40));
  llama_sampler_chain_add(sampler,llama_sampler_init_top_p(0.9f,1));
  llama_sampler_chain_add(sampler,llama_sampler_init_temp(0.7f));
  llama_sampler_chain_add(sampler,llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
- auto batch=llama_batch_get_one(tokens.data(),n);
+ auto batch=llama_batch_get_one(tokens.data()+common,n-common);
  std::string out;bool error=false;
  for(int i=0;i<maxTokens;i++){
   if(llama_decode(ctx,batch)!=0){error=true;break;}
@@ -52,7 +56,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_nz_sophie_companion_LocalBrain_complet
   tokens[0]=token;batch=llama_batch_get_one(tokens.data(),1);
  }
  llama_sampler_free(sampler);
- if(error){fail(e,"Local inference failed");return nullptr;}
+ if(error){b->prefix.clear();llama_kv_self_clear(ctx);fail(e,"Local inference failed");return nullptr;}
  // Decode standard UTF-8 using Java rather than JNI modified UTF-8.
  jbyteArray bytes=e->NewByteArray(out.size());if(!bytes)return nullptr;
  e->SetByteArrayRegion(bytes,0,out.size(),reinterpret_cast<const jbyte*>(out.data()));
