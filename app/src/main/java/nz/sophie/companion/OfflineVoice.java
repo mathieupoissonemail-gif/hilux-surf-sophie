@@ -31,6 +31,8 @@ public final class OfflineVoice implements AutoCloseable {
   });
  }
  public void setSpeechListener(UtteranceProgressListener listener) { if(tts!=null)tts.setOnUtteranceProgressListener(listener); }
+ public boolean queueSpeech(String text,String id){return ready&&!closed&&tts.speak(text,TextToSpeech.QUEUE_ADD,null,id)==TextToSpeech.SUCCESS;}
+ public boolean speechEnd(){return ready&&!closed&&tts.playSilentUtterance(1,TextToSpeech.QUEUE_ADD,"sophie-end")==TextToSpeech.SUCCESS;}
  public boolean speak(String text) {
   return ready && !closed && tts.speak(text,TextToSpeech.QUEUE_FLUSH,null,"sophie")==TextToSpeech.SUCCESS;
  }
