@@ -11,6 +11,15 @@ android {
   versionName = "0.5"
   ndk { abiFilters += "arm64-v8a" }
  }
+ signingConfigs {
+  create("sophiePermanent") {
+   storeFile = rootProject.file("sophie-signing.jks")
+   storePassword = System.getenv("SOPHIE_KEYSTORE_PASSWORD")
+   keyAlias = "sophie"
+   keyPassword = System.getenv("SOPHIE_KEYSTORE_PASSWORD")
+  }
+ }
+ buildTypes { getByName("debug") { if (System.getenv("SOPHIE_KEYSTORE_PASSWORD") != null) signingConfig = signingConfigs.getByName("sophiePermanent") } }
  externalNativeBuild {
   cmake {
    path = file("src/main/cpp/CMakeLists.txt")
