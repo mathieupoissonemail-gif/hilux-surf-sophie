@@ -42,6 +42,7 @@ public class MainActivity extends Activity {
  private void textTurn(String question,boolean test){
   if(busy||!brain().isFile())return;
   busy=true;refresh();status.setText("Loading AI brain…");
+  final long started=android.os.SystemClock.elapsedRealtime();
   final android.os.Handler timer=new android.os.Handler(android.os.Looper.getMainLooper());
   final Runnable slow=()->{if(!isDestroyed()&&busy)status.setText("AI still running after 60 seconds. If stuck, restart Sophie.");};
   timer.postDelayed(slow,60000);
@@ -56,7 +57,8 @@ public class MainActivity extends Activity {
     else{if(engine==null)engine=new ConversationEngine(local,new ConversationMemory(MainActivity.this));answer=engine.reply(question);}
     if(answer==null||answer.trim().isEmpty())throw new IllegalStateException("Empty response");
     final String result=answer.trim();
-    runOnUiThread(()->{timer.removeCallbacks(slow);finishTurn((test?"Brain test passed: ":"Sophie: ")+result);});
+    final long elapsed=android.os.SystemClock.elapsedRealtime()-started;
+    runOnUiThread(()->{timer.removeCallbacks(slow);finishTurn((test?"Brain test passed: ":"Sophie: ")+result+"\nAI: "+elapsed+" ms");});
    }catch(Exception | LinkageError e){
     final String error="AI error during "+stage+": "+e.toString();
     runOnUiThread(()->{timer.removeCallbacks(slow);finishTurn(error);});
@@ -67,16 +69,19 @@ public class MainActivity extends Activity {
   if(busy)return;
   if(!voiceReady()){status.setText("Import Offline Voice Model first");return;}
   if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=android.content.pm.PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},2);return;}
+  final long listenStarted=android.os.SystemClock.elapsedRealtime();
   busy=true;button.setEnabled(false);status.setText(new File(getFilesDir(),"voice-model/vosk-model-small-en-us-0.15/.ready").isFile()?"Listening…":"Import Offline Voice Model first");
   try{voice.listen(new OfflineVoice.Listener(){
    public void error(String message){finishTurn(message);}
    public void heard(String text){
+    final long heardAt=android.os.SystemClock.elapsedRealtime();
     status.setText("Thinking…");
     worker.execute(()->{
      try{
       if(engine==null){if(local==null)local=new LocalBrain(brain());engine=new ConversationEngine(local,new ConversationMemory(MainActivity.this));}
       String answer=engine.reply(text);
-      runOnUiThread(()->{if(!isDestroyed()){boolean spoken=voice.speak(answer);finishTurn(spoken?"Sophie":"Offline voice unavailable");}});
+      final long generatedAt=android.os.SystemClock.elapsedRealtime();
+      runOnUiThread(()->{if(!isDestroyed()){boolean spoken=voice.speak(answer);finishTurn((spoken?"Sophie":"Offline voice unavailable")+"\nListening: "+(heardAt-listenStarted)+" ms; AI: "+(generatedAt-heardAt)+" ms; speech dispatch: "+(android.os.SystemClock.elapsedRealtime()-generatedAt)+" ms");}});
      }catch(Exception | LinkageError e){runOnUiThread(()->finishTurn("Brain error: "+e.getMessage()));}
     });
    }
