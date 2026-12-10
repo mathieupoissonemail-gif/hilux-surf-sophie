@@ -22,6 +22,18 @@ public final class OfflineVoice implements AutoCloseable {
  private volatile UtteranceProgressListener speechListener;
  private boolean albaTurn;
  private boolean albaFailed;
+ private boolean backupFailed;
+ private final java.util.concurrent.ConcurrentHashMap<String,java.util.concurrent.CompletableFuture<Boolean>> backupWait=new java.util.concurrent.ConcurrentHashMap<>();
+ private boolean backup(String text) {
+  if(!ready||closed)return false;
+  String id="backup-"+java.util.UUID.randomUUID();
+  java.util.concurrent.CompletableFuture<Boolean> done=new java.util.concurrent.CompletableFuture<>();
+  backupWait.put(id,done);
+  try {
+   if(tts.speak(text,TextToSpeech.QUEUE_ADD,null,id)!=TextToSpeech.SUCCESS)return false;
+   return done.get(120,java.util.concurrent.TimeUnit.SECONDS);
+  }catch(Exception e){return false;}finally{backupWait.remove(id);}
+ }
  private boolean hasAlba(){java.io.File dir=new java.io.File(context.getFilesDir(),"piper-import");java.io.File[] files=dir.listFiles((d,n)->n.toLowerCase(Locale.ROOT).contains("alba")&&n.endsWith(".onnx")&&new java.io.File(d,n+".tokens.txt").isFile());return files!=null&&files.length>0;}
  private boolean enqueueAlba(String text,String id,boolean end){
   if(closed)return false;
@@ -34,14 +46,16 @@ public final class OfflineVoice implements AutoCloseable {
      alba.play(text);
     }
    }catch(Exception | LinkageError e){albaFailed=true;android.util.Log.e("Sophie","Alba playback failed",e);}
+   if(!end&&albaFailed&&!closed){if(!backup(text))backupFailed=true;}
+
    if(end||"sophie".equals(id)){
-    boolean failed=albaFailed;albaFailed=false;
+    boolean failed=backupFailed;albaFailed=false;backupFailed=false;
     ui.post(()->{if(!closed&&speechListener!=null){if(failed)speechListener.onError(id);else speechListener.onDone(id);}});
    }
   });
   return true;
  }
- private boolean ready; private volatile boolean closed;
+ private volatile boolean ready; private volatile boolean closed;
  public OfflineVoice(Context context) {
   this.context=context;
   tts=new TextToSpeech(context, status -> {
@@ -54,7 +68,12 @@ public final class OfflineVoice implements AutoCloseable {
    ready=best!=null && tts.setVoice(best)==TextToSpeech.SUCCESS;
   });
  }
- public void setSpeechListener(UtteranceProgressListener listener) { speechListener=listener;if(tts!=null)tts.setOnUtteranceProgressListener(listener); }
+ public void setSpeechListener(UtteranceProgressListener listener) { speechListener=listener;if(tts!=null)tts.setOnUtteranceProgressListener(new UtteranceProgressListener(){
+  public void onStart(String id){if(!id.startsWith("backup-")&&speechListener!=null)speechListener.onStart(id);}
+  public void onDone(String id){if(id.startsWith("backup-")){java.util.concurrent.CompletableFuture<Boolean> f=backupWait.get(id);if(f!=null)f.complete(true);}else if(speechListener!=null)speechListener.onDone(id);}
+  public void onError(String id){if(id.startsWith("backup-")){java.util.concurrent.CompletableFuture<Boolean> f=backupWait.get(id);if(f!=null)f.complete(false);}else if(speechListener!=null)speechListener.onError(id);}
+  public void onStop(String id,boolean interrupted){onError(id);}
+ }); }
  public boolean queueSpeech(String text,String id){
   if(closed)return false;
   if("chunk-1".equals(id))albaTurn=hasAlba();
@@ -95,5 +114,5 @@ public final class OfflineVoice implements AutoCloseable {
   });
  }
  private void stop(){if(service!=null){service.stop();service.shutdown();service=null;}}
- public void close(){closed=true;speechWorker.execute(()->{if(alba!=null)alba.close();});speechWorker.shutdown();stop();if(tts!=null){tts.stop();tts.shutdown();}loader.execute(()->{if(model!=null)model.close();});loader.shutdown();}
+ public void close(){closed=true;for(java.util.concurrent.CompletableFuture<Boolean> f:backupWait.values())f.complete(false);speechWorker.execute(()->{if(alba!=null)alba.close();});speechWorker.shutdown();stop();if(tts!=null){tts.stop();tts.shutdown();}loader.execute(()->{if(model!=null)model.close();});loader.shutdown();}
 }
