@@ -21,7 +21,8 @@ public final class ConversationEngine {
  private static String clean(String s){
   return s.replace("<|im_start|>","").replace("<|im_end|>","").replace("<|endoftext|>","");
  }
- public synchronized String reply(String user) throws Exception {
+ public synchronized String reply(String user) throws Exception {return reply(user,null);}
+ public synchronized String reply(String user,java.util.function.Consumer<String> sink) throws Exception {
   JSONArray history=memory.read();
   Set<String> query=words(user);
   StringBuilder older=new StringBuilder();
@@ -43,7 +44,7 @@ public final class ConversationEngine {
    prompt.append("<|im_start|>assistant\n").append(clean(row.getString("assistant"))).append("<|im_end|>\n");
   }
   prompt.append("<|im_start|>user\n").append(clean(user)).append("<|im_end|>\n<|im_start|>assistant\n");
-  String answer=brain.generate(prompt.toString());
+  String answer=sink!=null&&brain instanceof LocalBrain?((LocalBrain)brain).generate(prompt.toString(),sink):brain.generate(prompt.toString());
   if(answer==null || answer.trim().isEmpty())throw new IllegalStateException("The local brain returned no answer.");
   answer=clean(answer).trim();
   if(answer.isEmpty())throw new IllegalStateException("The local brain returned no answer.");
