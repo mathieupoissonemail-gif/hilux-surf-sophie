@@ -17,6 +17,30 @@ public final class OfflineVoice implements AutoCloseable {
  private final java.util.concurrent.ExecutorService loader=java.util.concurrent.Executors.newSingleThreadExecutor();
  private final android.os.Handler ui=new android.os.Handler(android.os.Looper.getMainLooper());
  private TextToSpeech tts;
+ private final java.util.concurrent.ExecutorService speechWorker=java.util.concurrent.Executors.newSingleThreadExecutor();
+ private AlbaEngine alba;
+ private volatile UtteranceProgressListener speechListener;
+ private boolean albaTurn;
+ private boolean albaFailed;
+ private boolean hasAlba(){java.io.File dir=new java.io.File(context.getFilesDir(),"piper-import");java.io.File[] files=dir.listFiles((d,n)->n.toLowerCase(Locale.ROOT).contains("alba")&&n.endsWith(".onnx")&&new java.io.File(d,n+".tokens.txt").isFile());return files!=null&&files.length>0;}
+ private boolean enqueueAlba(String text,String id,boolean end){
+  if(closed)return false;
+  speechWorker.execute(()->{
+   if(closed)return;
+   try{
+    if(!end){
+     if(albaFailed)throw new java.io.IOException("Alba unavailable");
+     if(alba==null)alba=AlbaEngine.open(context);
+     alba.play(text);
+    }
+   }catch(Exception | LinkageError e){albaFailed=true;android.util.Log.e("Sophie","Alba playback failed",e);}
+   if(end||"sophie".equals(id)){
+    boolean failed=albaFailed;albaFailed=false;
+    ui.post(()->{if(!closed&&speechListener!=null){if(failed)speechListener.onError(id);else speechListener.onDone(id);}});
+   }
+  });
+  return true;
+ }
  private boolean ready; private volatile boolean closed;
  public OfflineVoice(Context context) {
   this.context=context;
@@ -30,11 +54,21 @@ public final class OfflineVoice implements AutoCloseable {
    ready=best!=null && tts.setVoice(best)==TextToSpeech.SUCCESS;
   });
  }
- public void setSpeechListener(UtteranceProgressListener listener) { if(tts!=null)tts.setOnUtteranceProgressListener(listener); }
- public boolean queueSpeech(String text,String id){return ready&&!closed&&tts.speak(text,TextToSpeech.QUEUE_ADD,null,id)==TextToSpeech.SUCCESS;}
- public boolean speechEnd(){return ready&&!closed&&tts.playSilentUtterance(1,TextToSpeech.QUEUE_ADD,"sophie-end")==TextToSpeech.SUCCESS;}
+ public void setSpeechListener(UtteranceProgressListener listener) { speechListener=listener;if(tts!=null)tts.setOnUtteranceProgressListener(listener); }
+ public boolean queueSpeech(String text,String id){
+  if(closed)return false;
+  if("chunk-1".equals(id))albaTurn=hasAlba();
+  if(albaTurn)return enqueueAlba(text,id,false);
+  return ready&&tts.speak(text,TextToSpeech.QUEUE_ADD,null,id)==TextToSpeech.SUCCESS;
+ }
+ public boolean speechEnd(){
+  if(albaTurn){albaTurn=false;return enqueueAlba("","sophie-end",true);}
+  return ready&&!closed&&tts.playSilentUtterance(1,TextToSpeech.QUEUE_ADD,"sophie-end")==TextToSpeech.SUCCESS;
+ }
  public boolean speak(String text) {
-  return ready && !closed && tts.speak(text,TextToSpeech.QUEUE_FLUSH,null,"sophie")==TextToSpeech.SUCCESS;
+  if(closed)return false;
+  if(hasAlba())return enqueueAlba(text,"sophie",false);
+  return ready&&tts.speak(text,TextToSpeech.QUEUE_FLUSH,null,"sophie")==TextToSpeech.SUCCESS;
  }
  public void listen(Listener listener) { listen(listener,20000); }
  public void listen(Listener listener,int timeoutMs) {
@@ -61,5 +95,5 @@ public final class OfflineVoice implements AutoCloseable {
   });
  }
  private void stop(){if(service!=null){service.stop();service.shutdown();service=null;}}
- public void close(){closed=true;stop();if(tts!=null){tts.stop();tts.shutdown();}loader.execute(()->{if(model!=null)model.close();});loader.shutdown();}
+ public void close(){closed=true;speechWorker.execute(()->{if(alba!=null)alba.close();});speechWorker.shutdown();stop();if(tts!=null){tts.stop();tts.shutdown();}loader.execute(()->{if(model!=null)model.close();});loader.shutdown();}
 }
