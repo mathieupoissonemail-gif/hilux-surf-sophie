@@ -49,7 +49,8 @@ public final class AlbaEngine implements AutoCloseable {
    }
   }
  }
- public synchronized void play(String text) throws IOException {
+ public interface WaveSink {void samples(float[] pcm,int offset,int count);}
+ public synchronized void play(String text,WaveSink sink) throws IOException {
   if(text==null||text.trim().isEmpty())return;
   float[] samples=tts.generate(text,0,1.0f).getSamples();
   if(samples==null||samples.length==0)throw new IOException("Alba produced no audio");
@@ -67,7 +68,8 @@ public final class AlbaEngine implements AutoCloseable {
    while(track.getPlaybackHeadPosition()<samples.length){
     if(Thread.currentThread().isInterrupted())throw new IOException("Playback interrupted");
     if(android.os.SystemClock.elapsedRealtime()>deadline)throw new IOException("Playback timed out");
-    android.os.SystemClock.sleep(20);
+    int pos=track.getPlaybackHeadPosition();if(sink!=null&&pos>=0&&pos<samples.length)sink.samples(samples,pos,Math.min(rate/25,samples.length-pos));
+    android.os.SystemClock.sleep(40);
    }
   }finally{track.release();}
  }
