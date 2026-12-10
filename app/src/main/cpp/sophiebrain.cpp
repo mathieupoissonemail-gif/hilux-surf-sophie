@@ -19,7 +19,7 @@ extern "C" JNIEXPORT jlong JNICALL Java_nz_sophie_companion_LocalBrain_open(JNIE
 extern "C" JNIEXPORT void JNICALL Java_nz_sophie_companion_LocalBrain_release(JNIEnv*,jclass,jlong h){
  auto* b=reinterpret_cast<Brain*>(h);if(b){if(b->cached)llama_free(b->cached);llama_model_free(b->model);delete b;}
 }
-extern "C" JNIEXPORT jstring JNICALL Java_nz_sophie_companion_LocalBrain_complete(JNIEnv* e,jclass,jlong h,jstring prompt,jint maxTokens){
+extern "C" JNIEXPORT jstring JNICALL Java_nz_sophie_companion_LocalBrain_complete(JNIEnv* e,jclass,jlong h,jstring prompt,jint maxTokens,jobject callback){
  auto* b=reinterpret_cast<Brain*>(h);
  if(!b){fail(e,"Brain unavailable");return nullptr;}
  const char* p=e->GetStringUTFChars(prompt,nullptr);if(!p)return nullptr;
@@ -45,7 +45,7 @@ extern "C" JNIEXPORT jstring JNICALL Java_nz_sophie_companion_LocalBrain_complet
  llama_sampler_chain_add(sampler,llama_sampler_init_temp(0.7f));
  llama_sampler_chain_add(sampler,llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
  auto batch=llama_batch_get_one(tokens.data()+common,n-common);
- std::string out;bool error=false;
+ std::string out;bool error=false; size_t sent=0; jmethodID emit=callback?e->GetMethodID(e->GetObjectClass(callback),"accept","(Ljava/lang/Object;)V"):nullptr; auto flush=[&](){if(!emit||sent==out.size())return; auto s=out.substr(sent); auto a=e->NewByteArray(s.size()); e->SetByteArrayRegion(a,0,s.size(),reinterpret_cast<const jbyte*>(s.data())); e->CallVoidMethod(callback,emit,a); e->DeleteLocalRef(a); sent=out.size();};
  for(int i=0;i<maxTokens;i++){
   if(llama_decode(ctx,batch)!=0){error=true;break;}
   auto token=llama_sampler_sample(sampler,ctx,-1);
@@ -53,10 +53,11 @@ extern "C" JNIEXPORT jstring JNICALL Java_nz_sophie_companion_LocalBrain_complet
   char piece[256];int len=llama_token_to_piece(vocab,token,piece,sizeof(piece),0,false);
   if(len>0)out.append(piece,len);
   else if(len<0){std::vector<char> large(-len);len=llama_token_to_piece(vocab,token,large.data(),large.size(),0,false);if(len>0)out.append(large.data(),len);}
-  tokens[0]=token;batch=llama_batch_get_one(tokens.data(),1);
+  if(out.size()>sent && (out.back()=='.'||out.back()=='!'||out.back()=='?'))flush(); if(e->ExceptionCheck()){error=true;break;} tokens[0]=token;batch=llama_batch_get_one(tokens.data(),1);
  }
  llama_sampler_free(sampler);
  if(error){b->prefix.clear();llama_kv_self_clear(ctx);fail(e,"Local inference failed");return nullptr;}
+ flush(); if(e->ExceptionCheck())return nullptr;
  // Decode standard UTF-8 using Java rather than JNI modified UTF-8.
  jbyteArray bytes=e->NewByteArray(out.size());if(!bytes)return nullptr;
  e->SetByteArrayRegion(bytes,0,out.size(),reinterpret_cast<const jbyte*>(out.data()));
