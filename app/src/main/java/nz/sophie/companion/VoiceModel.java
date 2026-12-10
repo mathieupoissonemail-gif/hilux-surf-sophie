@@ -8,13 +8,15 @@ final class VoiceModel {
  static File ensure(Context c)throws IOException {
   File root=new File(c.getFilesDir(),"voice-model"), target=new File(root,NAME);
   if(new File(target,".ready").isFile())return target;
+  throw new IOException("Import the offline voice ZIP first");
+ }
+ static synchronized File install(Context c, InputStream source)throws IOException {
+  File root=new File(c.getFilesDir(),"voice-model"), target=new File(root,NAME);
+  if(new File(target,".ready").isFile())return target;
   File staging=new File(c.getFilesDir(),"voice-model-staging"); delete(staging); if(!staging.mkdirs())throw new IOException("Cannot create voice folder");
-  HttpURLConnection conn=(HttpURLConnection)new URL("https://alphacephei.com/vosk/models/"+NAME+".zip").openConnection();
-  conn.setConnectTimeout(30000);conn.setReadTimeout(60000);
   try {
-   if(conn.getResponseCode()!=200)throw new IOException("HTTP "+conn.getResponseCode());
    long total=0;
-   try(ZipInputStream zip=new ZipInputStream(new BufferedInputStream(conn.getInputStream()))){
+   try(ZipInputStream zip=new ZipInputStream(new BufferedInputStream(source))){
     ZipEntry e;byte[] buf=new byte[65536];
     while((e=zip.getNextEntry())!=null){
      File f=new File(staging,e.getName());
@@ -28,7 +30,7 @@ final class VoiceModel {
    if(!new File(unpacked,".ready").createNewFile())throw new IOException("Cannot mark voice model");
    root.mkdirs();delete(target);if(!unpacked.renameTo(target))throw new IOException("Cannot save voice model");
    return target;
-  }finally{conn.disconnect();delete(staging);}
+  }finally{delete(staging);}
  }
  static void delete(File f){File[] children=f.listFiles();if(children!=null)for(File child:children)delete(child);f.delete();}
 }
