@@ -113,10 +113,11 @@ public class MainActivity extends Activity {
   busy=true;refresh();status.setText("Starting microphone…"); transcript.setText("");
   try{voice.listen(new OfflineVoice.Listener(){
    public void listening(){if(isDestroyed())return;micStatus.setText("● MIC ON — Listening");micStatus.setTextColor(0xff16803c);status.setText("Listening…");}
-   public void partial(String text){if(!isDestroyed())transcript.setText("You: "+text);}
+   public void partial(String text){if(!isDestroyed()&&!(handsFree&&wakePending))transcript.setText("You: "+text);}
    public void error(String message){finishTurn(message);if(handsFree&&message.equals("No speech recognized")&&!isDestroyed()){wakePending=true;talk();}}
    public void heard(String text){
-    if(handsFree&&wakePending){String normalized=text.toLowerCase(java.util.Locale.ROOT).trim();if(!normalized.matches("^(hey|hi|okay|ok) (sophie|sophy|sofi)( .*)?$")){finishTurn("Waiting for Hey Sophie");talk();return;}wakePending=false;text=text.replaceFirst("(?i)^(hey|hi|okay|ok) (sophie|sophy|sofi)\\s*","").trim();if(text.isEmpty()){finishTurn("Sophie is listening");talk();return;}}
+    if(handsFree&&(text.trim().equalsIgnoreCase("stop listening")||text.trim().equalsIgnoreCase("sophie stop"))){handsFree=false;wakePending=false;handsButton.setText("Enable hands-free");finishTurn("Hands-free off");return;}
+    if(handsFree&&wakePending){String normalized=text.toLowerCase(java.util.Locale.ROOT).trim();if(!normalized.matches("^(hey|hi|okay|ok) (sophie|sophy|sofi|sophia|sofie)( .*)?$")){finishTurn("Waiting for Hey Sophie");talk();return;}wakePending=false;text=text.replaceFirst("(?i)^(hey|hi|okay|ok) (sophie|sophy|sofi|sophia|sofie)\\s*","").trim();if(text.isEmpty()){finishTurn("Sophie is listening");talk();return;}}
     final String question=text;
     if(handsFree){String lower=text.toLowerCase(java.util.Locale.ROOT);if(lower.equals("stop listening")||lower.equals("sophie stop")){handsFree=false;handsButton.setText("Enable hands-free");finishTurn("Hands-free off");return;}} final long heardAt=android.os.SystemClock.elapsedRealtime();
     micStatus.setText("Mic off");micStatus.setTextColor(status.getCurrentTextColor());transcript.setText("You: "+text);status.setText("Thinking…");
