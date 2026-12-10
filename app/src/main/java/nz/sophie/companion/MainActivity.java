@@ -36,7 +36,7 @@ public class MainActivity extends Activity {
  private void talk(){
   if(busy)return;
   if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=android.content.pm.PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},2);return;}
-  busy=true;button.setEnabled(false);status.setText("Listening…");
+  busy=true;button.setEnabled(false);status.setText(new File(getFilesDir(),"voice-model/vosk-model-small-en-us-0.15/.ready").isFile()?"Listening…":"Preparing offline voice (one-time download, about 40 MB)…");
   try{voice.listen(new OfflineVoice.Listener(){
    public void error(String message){finishTurn(message);}
    public void heard(String text){
