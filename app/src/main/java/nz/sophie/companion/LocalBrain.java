@@ -11,7 +11,7 @@ public final class LocalBrain implements ConversationEngine.Brain, AutoCloseable
  }
  public synchronized String generate(String prompt) {
   if(handle==0)throw new IllegalStateException("Brain closed");
-  return complete(handle,prompt,128);
+  return complete(handle,prompt,48);
  }
  public synchronized void close(){if(handle!=0){release(handle);handle=0;}}
  private static native long open(String path,int context,int threads);
