@@ -86,3 +86,6 @@ val preparePiperData = tasks.register<Sync>("preparePiperData") {
 }
 android.sourceSets.getByName("main").assets.srcDir(piperAssets)
 tasks.named("preBuild").configure { dependsOn(preparePiperData) }
+
+// Vendored MIT-licensed Felix Palmer Android Visualizer source.
+android.sourceSets.getByName("main").java.srcDir(rootProject.file("third_party/android-visualizer/src"))
