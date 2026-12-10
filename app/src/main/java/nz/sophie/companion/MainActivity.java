@@ -5,11 +5,11 @@ import android.content.Intent;
 import android.widget.*;
 import java.io.*;
 public class MainActivity extends Activity {
- private Button button, download, importVoice; private TextView status; private OfflineVoice voice; private LocalBrain local; private ConversationEngine engine; private final java.util.concurrent.ExecutorService worker=java.util.concurrent.Executors.newSingleThreadExecutor(); private boolean busy;
+ private Button button, download, importVoice, textButton, testButton; private TextView status; private OfflineVoice voice; private LocalBrain local; private ConversationEngine engine; private final java.util.concurrent.ExecutorService worker=java.util.concurrent.Executors.newSingleThreadExecutor(); private boolean busy;
  private File brain(){return new File(getFilesDir(),"brain.gguf");}
- public void onCreate(Bundle b){super.onCreate(b); LinearLayout l=new LinearLayout(this); l.setOrientation(1); l.setGravity(17); l.setPadding(32,32,32,32); status=new TextView(this); status.setTextSize(24); button=new Button(this); l.addView(status); l.addView(button); download=new Button(this); download.setText("Download brain (about 500 MB)"); l.addView(download); download.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Download Sophie’s brain?").setMessage("One-time download. Wi-Fi recommended.").setPositiveButton("Download",(d,w)->downloadBrain()).setNegativeButton("Cancel",null).show()); importVoice=new Button(this); importVoice.setText("Import Offline Voice Model"); l.addView(importVoice); importVoice.setOnClickListener(v->{if(busy)return; Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT); i.setType("*/*"); i.addCategory(Intent.CATEGORY_OPENABLE); startActivityForResult(i,3);}); setContentView(l); voice=new OfflineVoice(this); refresh();}
+ public void onCreate(Bundle b){super.onCreate(b); LinearLayout l=new LinearLayout(this); l.setOrientation(1); l.setGravity(17); l.setPadding(32,32,32,32); status=new TextView(this); status.setTextSize(24); button=new Button(this); l.addView(status); l.addView(button); download=new Button(this); download.setText("Download brain (about 500 MB)"); l.addView(download); download.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Download Sophie’s brain?").setMessage("One-time download. Wi-Fi recommended.").setPositiveButton("Download",(d,w)->downloadBrain()).setNegativeButton("Cancel",null).show()); importVoice=new Button(this); importVoice.setText("Import Offline Voice Model"); l.addView(importVoice); importVoice.setOnClickListener(v->{if(busy)return; Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT); i.setType("*/*"); i.addCategory(Intent.CATEGORY_OPENABLE); startActivityForResult(i,3);}); textButton=new Button(this);textButton.setText("Text to Sophie");l.addView(textButton);textButton.setOnClickListener(v->textPrompt());testButton=new Button(this);testButton.setText("Test AI Brain");l.addView(testButton);testButton.setOnClickListener(v->textTurn("Say hello.",true));android.widget.ScrollView scroll=new android.widget.ScrollView(this);scroll.addView(l);setContentView(scroll); voice=new OfflineVoice(this); refresh();}
  private boolean voiceReady(){return new File(getFilesDir(),"voice-model/"+VoiceModel.NAME+"/.ready").isFile();}
- private void refresh(){importVoice.setEnabled(!busy&&!voiceReady());importVoice.setText(voiceReady()?"Offline Voice Installed":"Import Offline Voice Model");boolean ready=brain().isFile(); status.setText(ready?"Sophie • Brain stored":"Sophie Companion"); button.setText(ready?"Talk to Sophie":"Select AI brain"); button.setEnabled(!busy); download.setVisibility(ready?android.view.View.GONE:android.view.View.VISIBLE); download.setEnabled(!busy); button.setOnClickListener(v->{if(ready){talk();return;} Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,1);});}
+ private void refresh(){importVoice.setEnabled(!busy&&!voiceReady());importVoice.setText(voiceReady()?"Offline Voice Installed":"Import Offline Voice Model");boolean ready=brain().isFile();textButton.setEnabled(ready&&!busy);testButton.setEnabled(ready&&!busy); status.setText(ready?"Sophie • Brain stored":"Sophie Companion"); button.setText(ready?"Talk to Sophie":"Select AI brain"); button.setEnabled(!busy); download.setVisibility(ready?android.view.View.GONE:android.view.View.VISIBLE); download.setEnabled(!busy); button.setOnClickListener(v->{if(ready){talk();return;} Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,1);});}
  protected void onActivityResult(int r,int c,Intent d){super.onActivityResult(r,c,d);if(r==3&&c==RESULT_OK&&d!=null&&d.getData()!=null&&!busy){busy=true;button.setEnabled(false);download.setEnabled(false);importVoice.setEnabled(false);status.setText("Installing offline voice…");worker.execute(()->{try(InputStream in=getContentResolver().openInputStream(d.getData())){if(in==null)throw new IOException("Cannot open ZIP");VoiceModel.install(this,in);runOnUiThread(()->finishTurn("Offline voice installed"));}catch(Exception e){runOnUiThread(()->finishTurn("Voice import failed: "+e.getMessage()));}});return;}if(r!=1||c!=RESULT_OK||d==null)return;busy=true;button.setEnabled(false);download.setEnabled(false);status.setText("Importing brain…");new Thread(()->{File tmp=new File(getFilesDir(),"brain.tmp");try(InputStream in=getContentResolver().openInputStream(d.getData());OutputStream out=new FileOutputStream(tmp)){byte[] h=new byte[4];new DataInputStream(in).readFully(h);if(h[0]!=71||h[1]!=71||h[2]!=85||h[3]!=70)throw new IOException("Not a GGUF model");out.write(h);byte[] buf=new byte[65536];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);out.close();if(!tmp.renameTo(brain()))throw new IOException("Cannot save model");runOnUiThread(()->finishTurn("Sophie • Brain stored"));}catch(Exception e){tmp.delete();runOnUiThread(()->{finishTurn("Import failed: "+e.getMessage());});}}).start();}
  private void downloadBrain(){
   if(busy||brain().isFile())return;
@@ -34,6 +34,35 @@ public class MainActivity extends Activity {
    finally{if(conn!=null)conn.disconnect();}
   });
  }
+ private void textPrompt(){
+  if(busy||!brain().isFile())return;
+  EditText input=new EditText(this);input.setHint("Message");
+  new android.app.AlertDialog.Builder(this).setTitle("Text to Sophie").setView(input).setPositiveButton("Send",(d,w)->{String q=input.getText().toString().trim();if(!q.isEmpty())textTurn(q,false);}).setNegativeButton("Cancel",null).show();
+ }
+ private void textTurn(String question,boolean test){
+  if(busy||!brain().isFile())return;
+  busy=true;refresh();status.setText("Loading AI brain…");
+  final android.os.Handler timer=new android.os.Handler(android.os.Looper.getMainLooper());
+  final Runnable slow=()->{if(!isDestroyed()&&busy)status.setText("AI still running after 60 seconds. If stuck, restart Sophie.");};
+  timer.postDelayed(slow,60000);
+  worker.execute(()->{
+   String stage="model loading";
+   try{
+    if(local==null)local=new LocalBrain(brain());
+    stage="text generation";
+    runOnUiThread(()->{if(!isDestroyed())status.setText("Brain loaded. Generating text…");});
+    String answer;
+    if(test){answer=local.generate("<|im_start|>user\nSay hello.<|im_end|>\n<|im_start|>assistant\n");}
+    else{if(engine==null)engine=new ConversationEngine(local,new ConversationMemory(MainActivity.this));answer=engine.reply(question);}
+    if(answer==null||answer.trim().isEmpty())throw new IllegalStateException("Empty response");
+    final String result=answer.trim();
+    runOnUiThread(()->{timer.removeCallbacks(slow);finishTurn((test?"Brain test passed: ":"Sophie: ")+result);});
+   }catch(Exception | LinkageError e){
+    final String error="AI error during "+stage+": "+e.toString();
+    runOnUiThread(()->{timer.removeCallbacks(slow);finishTurn(error);});
+   }
+  });
+ }
  private void talk(){
   if(busy)return;
   if(!voiceReady()){status.setText("Import Offline Voice Model first");return;}
@@ -45,7 +74,7 @@ public class MainActivity extends Activity {
     status.setText("Thinking…");
     worker.execute(()->{
      try{
-      if(engine==null){local=new LocalBrain(brain());engine=new ConversationEngine(local,new ConversationMemory(MainActivity.this));}
+      if(engine==null){if(local==null)local=new LocalBrain(brain());engine=new ConversationEngine(local,new ConversationMemory(MainActivity.this));}
       String answer=engine.reply(text);
       runOnUiThread(()->{if(!isDestroyed()){boolean spoken=voice.speak(answer);finishTurn(spoken?"Sophie":"Offline voice unavailable");}});
      }catch(Exception | LinkageError e){runOnUiThread(()->finishTurn("Brain error: "+e.getMessage()));}
