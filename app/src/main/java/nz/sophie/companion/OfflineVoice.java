@@ -39,6 +39,19 @@ public final class OfflineVoice implements AutoCloseable {
    return done.get(120,java.util.concurrent.TimeUnit.SECONDS);
   }catch(Exception e){return false;}finally{backupWait.remove(id);}
  }
+ public void testAlba(java.util.function.Consumer<String> result){
+  if(closed)return;
+  speechWorker.execute(()->{
+   String message;
+   try(AlbaEngine test=AlbaEngine.open(context)){
+    test.play("Hello, I am Sophie. This is the offline Alba voice test.",this::emitPcm);
+    message="Alba playback completed. Confirm you heard the voice.";
+   }catch(Exception | LinkageError e){message="Alba test failed: "+e.toString();android.util.Log.e("Sophie",message,e);}
+   finally{emitSilence();}
+   final String outcome=message;
+   ui.post(()->{if(!closed)result.accept(outcome);});
+  });
+ }
  private boolean hasAlba(){java.io.File dir=new java.io.File(context.getFilesDir(),"piper-import");java.io.File[] files=dir.listFiles((d,n)->n.toLowerCase(Locale.ROOT).contains("alba")&&n.endsWith(".onnx")&&new java.io.File(d,n+".tokens.txt").isFile());return files!=null&&files.length>0;}
  private boolean enqueueAlba(String text,String id,boolean end){
   if(closed)return false;
