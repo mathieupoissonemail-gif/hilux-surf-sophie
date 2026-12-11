@@ -18,6 +18,7 @@ final class SophieArtwork {
  private static final String[] FACES={"happy","playful","thoughtful","listening","mechanic","concerned","surprised","calm","confident","serious","tired","caring"};
  private final Activity activity; private final View background; private final ImageView face; private final File dir;
  private final Handler handler=new Handler(Looper.getMainLooper()); private int scene=0; private String mood="calm"; private boolean closed;
+ private static final int MAX_BACKGROUNDS=20, MAX_EXPRESSIONS=20;
  private final long[] intervals={30000,45000,60000,35000,50000};
  SophieArtwork(Activity a,View b,ImageView f){activity=a;background=b;face=f;dir=new File(a.getFilesDir(),"artwork-v1");}
  boolean installed(){return ready();}
@@ -28,8 +29,9 @@ final class SophieArtwork {
  }
  private boolean ready(){return new File(dir,".ready").isFile();}
  void start(){if(ready()){rotate.run();expression(mood);return;}new Thread(()->{try{install();handler.post(()->{if(!closed){rotate.run();expression(mood);}});}catch(Exception e){android.util.Log.w("SophieArtwork","Artwork unavailable; retry on next launch",e);}},"sophie-artwork").start();}
- private final Runnable rotate=new Runnable(){public void run(){if(closed||!ready())return; android.graphics.BitmapFactory.Options o=new android.graphics.BitmapFactory.Options();o.inSampleSize=2;android.graphics.Bitmap bitmap=BitmapFactory.decodeFile(new File(dir,"sophie-scene-"+(scene+1)+".jpg").getPath(),o);if(bitmap!=null)background.setBackground(new BitmapDrawable(activity.getResources(),bitmap));long delay=intervals[scene];scene=(scene+1)%5;handler.postDelayed(this,delay);}};
- void expression(String name){mood=name;if(closed||!ready())return;face.setImageBitmap(BitmapFactory.decodeFile(new File(dir,"sophie-face-"+name+".jpg").getPath()));}
+ private final Runnable rotate=new Runnable(){public void run(){if(closed||!ready())return; android.graphics.BitmapFactory.Options o=new android.graphics.BitmapFactory.Options();o.inSampleSize=2;android.graphics.Bitmap bitmap=BitmapFactory.decodeFile(new File(dir,"sophie-scene-"+(scene+1)+".jpg").getPath(),o);if(bitmap!=null)background.setBackground(new BitmapDrawable(activity.getResources(),bitmap));long delay=intervals[scene%intervals.length];scene=(scene+1)%sceneCount();handler.postDelayed(this,delay);}};
+ private int sceneCount(){int count=0;while(count<MAX_BACKGROUNDS&&new File(dir,"sophie-scene-"+(count+1)+".jpg").isFile())count++;return Math.max(1,count);}
+ void expression(String name){mood=name;if(closed||!ready())return;if(!name.matches("[a-z0-9_-]{1,40}"))name="calm";android.graphics.Bitmap image=BitmapFactory.decodeFile(new File(dir,"sophie-face-"+name+".jpg").getPath());if(image==null)image=BitmapFactory.decodeFile(new File(dir,"sophie-face-calm.jpg").getPath());if(image!=null)face.setImageBitmap(image);}
  void dialogue(String text){String s=text.toLowerCase(Locale.ROOT);String[][] rules={{"mechanic","engine|oil|brake|tyre|tire|coolant|battery"},{"concerned","danger|warning|overheat|unsafe"},{"caring","sorry|hurt|sad|support"},{"tired","tired|sleep|rest"},{"surprised","wow|unexpected|surprise"},{"playful","joke|haha|funny"},{"happy","great|happy|excellent|wonderful"},{"confident","definitely|certainly|absolutely"},{"serious","important|must|urgent"},{"thoughtful","perhaps|consider|think"}};for(String[] rule:rules){if(s.matches("(?s).*\\b(?:"+rule[1]+")\\b.*")){expression(rule[0]);return;}}expression("calm");}
  private synchronized void install() throws Exception {
   if(ready())return;
@@ -40,7 +42,7 @@ final class SophieArtwork {
    try(InputStream in=c.getInputStream();OutputStream out=new FileOutputStream(zip)){while((n=in.read(buf))!=-1){size+=n;if(size>4000000)throw new IOException("Artwork too large");md.update(buf,0,n);out.write(buf,0,n);}}
    StringBuilder hash=new StringBuilder();for(byte v:md.digest())hash.append(String.format(Locale.ROOT,"%02x",v&255));if(!HASH.equals(hash.toString()))throw new IOException("Artwork checksum mismatch");
    Set<String> names=new HashSet<>();for(int i=1;i<=5;i++)names.add("sophie-scene-"+i+".jpg");for(String f:FACES)names.add("sophie-face-"+f+".jpg");
-   try(ZipFile z=new ZipFile(zip)){for(String name:names){ZipEntry e=z.getEntry(name);if(e==null||e.getSize()>1000000||e.getSize()<1)throw new IOException("Missing artwork "+name);try(InputStream in=z.getInputStream(e);OutputStream out=new FileOutputStream(new File(stage,name))){while((n=in.read(buf))!=-1)out.write(buf,0,n);}}}
+   try(ZipFile z=new ZipFile(zip)){for(int i=6;i<=MAX_BACKGROUNDS;i++){String extra="sophie-scene-"+i+".jpg";if(z.getEntry(extra)==null)break;names.add(extra);}int faces=FACES.length;Enumeration<? extends ZipEntry> entries=z.entries();while(entries.hasMoreElements()){String extra=entries.nextElement().getName();if(extra.matches("sophie-face-[a-z0-9_-]{1,40}\\.jpg")&&!names.contains(extra)){if(++faces>MAX_EXPRESSIONS)throw new IOException("Too many avatar expressions");names.add(extra);}}for(String name:names){ZipEntry e=z.getEntry(name);if(e==null||e.getSize()>1000000||e.getSize()<1)throw new IOException("Missing artwork "+name);try(InputStream in=z.getInputStream(e);OutputStream out=new FileOutputStream(new File(stage,name))){while((n=in.read(buf))!=-1)out.write(buf,0,n);}}}
    if(!new File(stage,".ready").createNewFile())throw new IOException("Cache marker failed");if(!stage.renameTo(dir)&&!ready())throw new IOException("Cache installation failed");
   }finally{if(c!=null)c.disconnect();zip.delete();File[] files=stage.listFiles();if(files!=null)for(File f:files)f.delete();stage.delete();}
  }
