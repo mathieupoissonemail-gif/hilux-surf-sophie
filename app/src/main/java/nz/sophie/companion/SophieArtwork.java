@@ -20,12 +20,19 @@ final class SophieArtwork {
  private final Handler handler=new Handler(Looper.getMainLooper()); private int scene=0; private String mood="calm"; private boolean closed;
  private final long[] intervals={30000,45000,60000,35000,50000};
  SophieArtwork(Activity a,View b,ImageView f){activity=a;background=b;face=f;dir=new File(a.getFilesDir(),"artwork-v1");}
+ boolean installed(){return ready();}
+ android.graphics.Bitmap preview(){return BitmapFactory.decodeFile(new File(dir,"sophie-scene-1.jpg").getPath());}
+ void select(java.util.function.Consumer<String> callback){
+  new Thread(()->{try{if(!ready())install();handler.post(()->{if(!closed){handler.removeCallbacks(rotate);scene=0;rotate.run();expression(mood);callback.accept("Classic theme active");}});}
+  catch(Exception e){handler.post(()->{if(!closed)callback.accept("Theme installation failed: "+e.getMessage());});}},"sophie-theme").start();
+ }
  private boolean ready(){return new File(dir,".ready").isFile();}
  void start(){if(ready()){rotate.run();expression(mood);return;}new Thread(()->{try{install();handler.post(()->{if(!closed){rotate.run();expression(mood);}});}catch(Exception e){android.util.Log.w("SophieArtwork","Artwork unavailable; retry on next launch",e);}},"sophie-artwork").start();}
  private final Runnable rotate=new Runnable(){public void run(){if(closed||!ready())return; android.graphics.BitmapFactory.Options o=new android.graphics.BitmapFactory.Options();o.inSampleSize=2;android.graphics.Bitmap bitmap=BitmapFactory.decodeFile(new File(dir,"sophie-scene-"+(scene+1)+".jpg").getPath(),o);if(bitmap!=null)background.setBackground(new BitmapDrawable(activity.getResources(),bitmap));long delay=intervals[scene];scene=(scene+1)%5;handler.postDelayed(this,delay);}};
  void expression(String name){mood=name;if(closed||!ready())return;face.setImageBitmap(BitmapFactory.decodeFile(new File(dir,"sophie-face-"+name+".jpg").getPath()));}
  void dialogue(String text){String s=text.toLowerCase(Locale.ROOT);String[][] rules={{"mechanic","engine|oil|brake|tyre|tire|coolant|battery"},{"concerned","danger|warning|overheat|unsafe"},{"caring","sorry|hurt|sad|support"},{"tired","tired|sleep|rest"},{"surprised","wow|unexpected|surprise"},{"playful","joke|haha|funny"},{"happy","great|happy|excellent|wonderful"},{"confident","definitely|certainly|absolutely"},{"serious","important|must|urgent"},{"thoughtful","perhaps|consider|think"}};for(String[] rule:rules){if(s.matches("(?s).*\\b(?:"+rule[1]+")\\b.*")){expression(rule[0]);return;}}expression("calm");}
- private void install() throws Exception {
+ private synchronized void install() throws Exception {
+  if(ready())return;
   File zip=File.createTempFile("artwork-", ".zip",activity.getCacheDir());File stage=new File(activity.getFilesDir(),"artwork-stage-"+UUID.randomUUID());if(!stage.mkdir())throw new IOException("Cannot create artwork cache");
   HttpURLConnection c=null;try{
    c=(HttpURLConnection)new java.net.URL(URL).openConnection();c.setConnectTimeout(15000);c.setReadTimeout(30000);if(c.getResponseCode()!=200)throw new IOException("Artwork HTTP "+c.getResponseCode());
