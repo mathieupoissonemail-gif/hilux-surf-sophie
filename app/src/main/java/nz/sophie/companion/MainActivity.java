@@ -3,6 +3,7 @@ import android.app.Activity;
 import android.os.Bundle;
 import android.content.Intent;
 import android.widget.*;
+import android.view.View;
 import java.io.*;
 public class MainActivity extends Activity {
  private SophieArtwork artwork; private com.pheelicks.visualizer.VisualizerView waveform; private android.graphics.Paint wavePaint; private Button albaImport, albaTest; private Button button, download, importVoice, textButton, testButton; private TextView status, micStatus, transcript; private OfflineVoice voice; private LocalBrain local; private ConversationEngine engine; private final java.util.concurrent.ExecutorService worker=java.util.concurrent.Executors.newSingleThreadExecutor(); private boolean busy; private boolean handsFree, awaitingSpeech, wakePending; private Button handsButton;
